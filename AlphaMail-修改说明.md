@@ -13,7 +13,7 @@
 - 修复 macOS 原生应用菜单与系统窗口菜单的中文显示；
 - 补全 531 条缺失的中文翻译并建立语言包重建/安装流程；
 - 移除内置聊天（即时消息）模块及其全部界面入口、账户、偏好、搜索、通知、本地化与测试；
-- 移除日历/任务模块与 OpenPGP 加密功能，保留 S/MIME 与通用 E2EE 设置。
+- 移除日历/任务模块、OpenPGP 与账户端到端加密（E2EE）设置，保留 S/MIME 加密/签名；移除 Beta 功能页与附加组件管理器入口。
 
 - 上游版本：Thunderbird `163.0a1`（2026 年源码布局）
 - 构建根目录：`/Users/alpha/codespace/AlphaMail`
@@ -244,6 +244,8 @@ from mozversioncontrol.repo.base import get_tool_path
 
 实现位置：`comm/mail/components/accountcreation/views/email.mjs` 的 `validateAndFinish()` 中，仅当 `setupType === "external"` 时执行。
 
+动态收件密码只用于验证：创建账户时清空 `incoming.password`（一次性动态令牌不写入账号），且外部账号创建后不立即自动收信。
+
 #### 绿盟内网邮箱（`@intra.nsfocus.com`）
 
 - 收件：POP3 `mail.intra.nsfocus.com:995`，SSL/TLS；
@@ -339,6 +341,24 @@ pref("mail.alphamail.setup.<类型>.incoming.port", 993);
 - 删除 `#getAddressBooks()`、`#getCalendars()` 及不再使用的导入（`RemoteAddressBookUtils`、`abortableTimeout`）；
 - 所有创建分支（手动配置、Exchange、收件/发件配置、密码步骤等）均已切换；
 - 原有同步账户选择 UI 保留，但新建流程不再进入该步骤。
+
+### 4.8 POP3 保留邮件选项
+
+在自动配置结果页（`email-config-found`）中，仅当收件类型为 POP3 时显示“服务器保留邮件”选项：
+
+- “保留天数”数字输入（最小 1，POP3 且未勾选“永不删除”时必填）；
+- “永不删除”勾选框，勾选后禁用天数输入；
+- 创建账户时固定开启 `leave_on_server`；未勾选“永不删除”时设置 `delete_by_age_from_server=true` 与 `num_days_to_leave_on_server`，勾选时设置 `delete_by_age_from_server=false`；
+- `MailGlue` 初始化账号时读取上述设置，映射到账户的 `leave_on_server`、`delete_by_age_from_server` 与 `num_days_to_leave_on_server`。
+
+涉及文件：
+
+- `comm/mail/components/accountcreation/templates/email-config-found.html`
+- `comm/mail/components/accountcreation/content/widgets/email-config-found.mjs`
+- `comm/mail/components/accountcreation/modules/CreateInBackend.sys.mjs`
+- `comm/mail/components/MailGlue.sys.mjs`
+- `comm/mail/themes/shared/mail/accountHubForms.css`
+- 文案：`account-hub-leave-on-server-title`、`account-hub-leave-on-server-days-label`、`account-hub-leave-on-server-never-delete`
 
 ---
 
@@ -462,7 +482,8 @@ document.l10n.ready.then(() => {
 - iCloud/微软/Gmail/网易自动配置响应已实际请求核对；
 - 六家本地预设服务商（139/189/联通/新浪/搜狐/阿里云）的 IMAP/SMTP 端口连通性测试通过；
 - 通过 macOS 辅助功能接口读取账户中心按钮坐标，确认 12 个入口为两排六列；
-- 通过辅助功能接口确认“账户”应用菜单项已中文、窗口菜单项已中文。
+- 通过辅助功能接口确认“账户”应用菜单项已中文、窗口菜单项已中文；
+- 2026-12-04 发布构建：`mac/artifacts/AlphaMail-163.0a1-macOS-arm64-20261204-3.dmg`（133 MB），app 与 DMG 均完成 Developer ID 签名、公证与装订；镜像内 app 经 `spctl -t exec` 验证为 accepted/Notarized Developer ID；临时 profile 启动 12 秒存活、无崩溃报告，zh-CN distro langpack 激活。
 
 ### 9.3 未能执行的验证
 
@@ -480,7 +501,7 @@ document.l10n.ready.then(() => {
 5. **996/995 规则仅适用于绿盟外网**：其他邮箱与绿盟内网均不使用该逻辑。
 6. **macOS 应用菜单重建**：修复依赖本地化就绪后发送 `intl:app-locales-changed` 通知；应用菜单在下一次打开时刷新。
 7. **账户同步发现已禁用**：新建邮箱后不再探测 CardDAV/CalDAV；如需恢复，需还原 `email.mjs` 中的 `#fetchSyncAccounts()` 与相关方法。
-8. **修改尚未提交**：当前改动保存在工作目录与本地 l10n 快照中，建议在发布前纳入版本管理并备份语言包补译。
+8. **语言包补译不在源码仓库**：源码改动已纳入仓库；zh-CN 补译保存在本地 l10n 快照（`--with-l10n-base` 指向的 `~/.AlphaMail-l10n`），重新克隆后需按第 3.2 节流程重建语言包。
 
 ---
 
@@ -788,3 +809,31 @@ document.l10n.ready.then(() => {
 - xpcshell 回归（`mac/artifacts/calendar-removal-tests4.log`）：`test_smime_decrypt.js`、`test_smime_decrypt_allow_sha1.js`、`test_smime_decrypt_password_prompt.js`、`test_searchBody.js`、`test_searchSmimeBodyBase64.js` 全部通过；`head_mime.js` 移除对已删除 `openpgpSink` 的赋值，search 测试的 S/MIME 数据路径改为实际的 `mailnews/data` 布局；依赖 `EnigmailPersistentCrypto` 的 `test_smime_perm_decrypt.js` 随“解密并复制到文件夹”功能一并归档；
 - 产物检查：`AlphaMail.app` 与 `dist/bin` 不含 `librnp*`、`rnp-cli`、`rnpkeys`、`chrome/openpgp`（旧构建残留文件已从产物中清除；`dist/Thunderbird Daily.app` 为改造前旧产物，不参与发布）；
 - `AlphaMail.app` 体积约 375 MB，改造前旧产物约 394 MB。
+
+---
+
+## 17. E2EE 残留与 Beta/附加组件入口移除
+
+### 17.1 账户端到端加密（E2EE）设置移除
+
+在保留 S/MIME 自动加密逻辑的前提下，移除 `am-e2e` 账户加密设置页剩余代码：
+
+- 删除 `mail/extensions/am-e2e` 下的 `AME2E.sys.mjs`、`am-e2e.js`、`am-e2e.xhtml`、`am-e2e.inc.xhtml` 与 `components.conf`；删除 `mail/extensions/jar.mn` 并同步调整 `mail/extensions/moz.build`；
+- 保留 `am-e2e/moz.build` 与 `prefs/e2e-prefs.js`，继续提供 `mail.identity.default.*`、`mail.smime.*`、`mail.e2ee.*` 默认首选项；
+- 账户管理器不再加载加密设置页；隐私设置页删除 E2EE 相关控件与脚本，`accountManager.ftl`、`preferences.ftl` 同步移除对应文案；
+- 撰写窗口保留 S/MIME 自动加密逻辑：`mail.e2ee.auto_enable`、`mail.e2ee.auto_disable`、`mail.e2ee.notify_on_auto_disable` 仍由 `MsgComposeCommands.js` 使用；
+- 删除 `am-e2e.properties`、`msgCompSMIMEOverlay.dtd` 等仅 E2EE 使用的本地化文件，zh-CN 快照同步调整；
+- 更新 `browser_manageIdentities.js`、`browser_accountCentral.js` 等测试中依赖已删除页面的断言。
+
+### 17.2 Beta 功能页与附加组件管理器入口移除
+
+- 删除 `mail/components/preferences/betaFeatures.inc.xhtml` 及 `browser_betaFeatures.js`、`browser_experimentalFeaturesDisabled.js`，偏好设置页移除 Beta 功能入口；
+- 删除 `mail/components/unifiedtoolbar/content/items/addons-button.mjs`，更新可定制项列表（`unifiedToolbarCustomizableItems.inc.xhtml`、`CustomizableItemsDetails.mjs`）与相关样式；
+- `ToolbarMigration.sys.mjs` 将 `button-addons` 映射为 `null`，升级迁移时丢弃旧工具栏中的该按钮；
+- 移除应用菜单、菜单栏与工具栏中的附加组件管理器入口；`about:addons` 页面与 `openAddonsMgr` 内部机制保留；
+- 更新 `browser_toolsMenu.js`、`browser_spacesToolbar.js` 等菜单与工具栏测试。
+
+### 17.3 验证
+
+- `./mach build faster` 后重新打包，产物 `omni.ja` 中不再包含 `betaFeatures` 页面与引用；
+- 发布 DMG 的签名、公证与启动验证见第 9.2 节。
