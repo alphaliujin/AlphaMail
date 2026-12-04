@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <title>Account Hub Email Exchange Type Test</title>
+    <link rel="stylesheet" href="chrome://messenger/skin/icons.css" />
+    <link rel="stylesheet" href="chrome://messenger/skin/colors.css" />
+    <link rel="stylesheet" href="chrome://messenger/skin/spacings.css" />
+    <link rel="stylesheet" href="chrome://messenger/skin/accountHub.css" />
+    <link rel="stylesheet" href="chrome://messenger/skin/accountHubForms.css" />
+    <link rel="localization" href="messenger/accountcreation/accountHub.ftl" />
+    <script type="module" src="chrome://messenger/content/accountcreation/content/widgets/email-exchange-type.mjs"></script>
+  </head>
+  <body>
+    <template id="tbBannerTemplate">
+      <details class="banner">
+        <summary>
+          <img id="icon" class="icon" alt="" />
+          <div id="title" class="title">
+            <slot name="title"></slot>
+          </div>
+          <span id="actionText" class="action-text" hidden="hidden"></span>
+        </summary>
+        <div id="description" class="description" hidden="hidden">
+          <slot name="description"></slot>
+        </div>
+      </details>
+    </template>
+    <email-exchange-type
+      title-id="account-hub-exchange-type-title"
+    ></email-exchange-type>
+  </body>
+</html>

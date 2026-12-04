@@ -1,0 +1,573 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+@_exported import Autoconfiguration
+@_exported import EmailAddress
+@_exported import IMAP
+@_exported import JMAP
+@_exported import MIME
+import POP3
+@_exported import SMTP
+import Foundation
+
+/// Represents a user email account, including configuration, identities, servers, and authorization information.
+///
+/// The `Account` struct encapsulates the configuration and state for an email account, supporting various authentication and email protocols.
+public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var deletePolicy: DeletePolicy
+    public var identities: [EmailAddress]
+    public var servers: [Server]
+    public var avatarColor: String
+    public var autoconfigured: Source?
+
+    /// The incoming server used by the account, preferring JMAP and falling back to IMAP, then POP3.
+    public var incomingServer: Server? { server(.jmap) ?? server(.imap) ?? server(.pop3) ?? nil }
+    /// The outgoing server used by the account, preferring JMAP and falling back to SMTP.
+    public var outgoingServer: Server? { server(.jmap) ?? server(.smtp) ?? nil }
+    /// The primary email address identity of the account.
+    public var emailAddress: EmailAddress? { identities.first }
+    /// The date when the authentication credentials were last changed.
+    public private(set) var authChanged: Date?
+
+    /// The OAuth2 configuration associated with the account's email address.
+    ///
+    /// - Throws: `AccountError.emailAddressNotFound` if the email address is not set.
+    /// - Returns: An `OAuth2.Configuration` object for the account's email address.
+    public var authConfig: OAuth2.Configuration? {
+        get async throws {
+            guard let emailAddress else {
+                throw AccountError.emailAddressNotFound
+            }
+            return try await OAuth2.configuration(emailAddress.value)
+        }
+    }
+
+    /// The authentication type used for all servers associated with the account.
+    ///
+    /// Setting this value updates the authentication type on all servers and updates the `authChanged` date.
+    public var authenticationType: AuthenticationType {
+        set {
+            servers = servers.map { server in
+                var server: Server = server
+                server.authenticationType = newValue
+                return server
+            }
+            authChanged = .now
+        }
+        get { servers.first?.authenticationType ?? .none }
+    }
+
+    /// Store account credentials locally in the [Apple keychain.](https://developer.apple.com/documentation/security/storing-keys-in-the-keychain)
+    ///
+    /// - Note: Setting this property stores or deletes the credentials in the system keychain.
+    public var authorization: Authorization {
+        set {
+            guard let user: String = emailAddress?.value, !user.isEmpty else { return }
+            URLCredentialStorage.shared.deleteAuthorization(for: user)
+            authChanged = .now
+            guard !newValue.password.isEmpty else { return }
+            URLCredentialStorage.shared.set(authorization: Authorization(user: user, password: newValue.password), persistence: .permanent)
+            authChanged = .now
+        }
+        get {
+            guard let user: String = emailAddress?.value, !user.isEmpty,
+                let authorization: Authorization = URLCredentialStorage.shared.authorization(for: user)
+            else {
+                return .none
+            }
+            return Authorization(user: user, password: authorization.password)
+        }
+    }
+
+    /// Deletes the stored authorization credentials for the account's email address from the keychain.
+    public func deleteAuthorization() {
+        guard let user: String = emailAddress?.value, !user.isEmpty else { return }
+        URLCredentialStorage.shared.deleteAuthorization(for: user)
+        URLCredentialStorage.shared.deleteAuthorization(for: "incoming:\(user)")
+        URLCredentialStorage.shared.deleteAuthorization(for: "outgoing:\(user)")
+    }
+
+    /// The email protocol used by the account, preferring JMAP, then IMAP, then POP3.
+    public var emailProtocol: EmailProtocol {
+        let serverProtocols: Set<ServerProtocol> = Set(servers.map(\.serverProtocol))
+        if serverProtocols.contains(.jmap) {
+            return .jmap
+        }
+        if serverProtocols.contains(.imap) {
+            return .imap
+        }
+        if serverProtocols.contains(.pop3) {
+            return .pop3
+        }
+        return .imap
+    }
+
+    /// Returns the first server matching the specified protocol.
+    ///
+    /// - Parameter serverProtocol: The protocol of the server to find.
+    /// - Returns: A `Server` instance matching the protocol or `nil` if none found.
+    public func server(_ serverProtocol: ServerProtocol) -> Server? {
+        servers.filter { $0.serverProtocol == serverProtocol }.first
+    }
+
+    /// Initialize an `Account` using an email address string.
+    ///
+    /// - Parameter emailAddress: The email address string.
+    public init(_ emailAddress: String) {
+        self.init(EmailAddress(emailAddress))
+    }
+
+    /// Initialize an `Account` using an `EmailAddress`.
+    ///
+    /// - Parameter emailAddress: The email address.
+    public init(_ emailAddress: EmailAddress) {
+        self.init(
+            name: emailAddress.value,
+            identities: [
+                emailAddress
+            ]
+        )
+    }
+
+    /// Configure an `Account` using memberwise initializer.
+    ///
+    /// - Parameters:
+    ///   - id: The unique identifier for the account. Defaults to a new UUID.
+    ///   - name: The display name of the account.
+    ///   - deletePolicy: The deletion policy for the account. Defaults to `.never`.
+    ///   - identities: The list of email identities associated with the account.
+    ///   - servers: The list of email servers associated with the account.
+    ///   - avatar: The avatar color or identifier for the account.
+    public init(
+        id: UUID = UUID(),
+        name: String = "",
+        deletePolicy: DeletePolicy = .never,
+        identities: [EmailAddress] = [],
+        servers: [Server] = [],
+        avatar: String = "user-blue",
+    ) {
+        self.name = name
+        self.deletePolicy = deletePolicy
+        self.identities = identities
+        self.servers = servers
+        self.id = id
+        self.avatarColor = avatar
+    }
+}
+
+/// Adds the `EmailProtocol` enum, representing supported email protocols.
+extension Account {
+    /// Defines supported email protocols for an account.
+    public enum EmailProtocol: String, CaseIterable, CustomStringConvertible, Identifiable, Sendable {
+        case imap = "IMAP"
+        case jmap = "JMAP"
+        case pop3 = "POP3"
+
+        // MARK: CustomStringConvertible
+        public var description: String { rawValue }
+
+        // MARK: Identifiable
+        public var id: String { rawValue }
+    }
+}
+
+/// Adds autoconfiguration support to create accounts from email addresses.
+extension Account {
+    /// Autoconfigure a new account from an email address `String`.
+    ///
+    /// - Parameter emailAddress: The email address string to autoconfigure.
+    /// - Throws: An error if autoconfiguration fails.
+    /// - Returns: A configured `Account` instance.
+    public static func autoconfigured(_ emailAddress: String) async throws -> Self {
+        try await autoconfigured(EmailAddress(emailAddress))
+    }
+
+    /// Autoconfigure a new account from an `EmailAddress`.
+    ///
+    /// - Parameter emailAddress: The email address to autoconfigure.
+    /// - Throws: An error if autoconfiguration fails.
+    /// - Returns: A configured `Account` instance.
+    public static func autoconfigured(_ emailAddress: EmailAddress) async throws -> Self {
+        try await Self(emailAddress).autoconfigured()
+    }
+
+    /// Autoconfigure a new account using its ``EmailAddress``.
+    ///
+    /// - Throws: An error if autoconfiguration fails or email address is not found.
+    /// - Returns: A configured `Account` instance.
+    public func autoconfigured() async throws -> Self {
+        do {
+            guard let emailAddress else {
+                throw AccountError.emailAddressNotFound
+            }
+            let autoconfig: (ClientConfig, Source) = try await URLSession.shared.autoconfig(emailAddress.value)
+            var account: Self = Self(
+                id: id,
+                name: emailAddress.value,
+                identities: [
+                    emailAddress
+                ],
+                servers: (autoconfig.0.emailProvider?.servers ?? []).compactMap { Server($0) }
+            )
+            account.autoconfigured = autoconfig.1  // Source
+            return account
+        } catch {
+            throw AccountError.autoconfig(error)
+        }
+    }
+}
+
+/// Adds support for configuring accounts specifically for JMAP and Fastmail.
+extension Account {
+    /// Configure a new account to use JMAP if email address uses Fastmail.
+    ///
+    /// - Parameter emailAddress: The email address string to configure.
+    /// - Throws: An error if configuration fails or email address is not supported.
+    /// - Returns: A configured `Account` instance for JMAP.
+    public static func jmapConfigured(_ emailAddress: String) async throws -> Self {
+        try await jmapConfigured(EmailAddress(emailAddress))
+    }
+
+    /// Configure a new account to use JMAP if `EmailAddress` uses Fastmail.
+    ///
+    /// - Parameter emailAddress: The email address to configure.
+    /// - Throws: An error if configuration fails or email address is not supported.
+    /// - Returns: A configured `Account` instance for JMAP.
+    public static func jmapConfigured(_ emailAddress: EmailAddress) async throws -> Self {
+        try await Self(emailAddress).jmapConfigured()
+    }
+
+    /// Recoonfigure an account to use JMAP if ``EmailAddress`` uses Fastmail.
+    ///
+    /// - Throws: An error if email address is not found or not supported.
+    /// - Returns: A reconfigured `Account` instance using JMAP.
+    public func jmapConfigured() async throws -> Self {
+        guard let emailAddress else {
+            throw AccountError.emailAddressNotFound
+        }
+        guard try await emailAddress.isFastmail else {
+            throw AccountError.emailAddressNotSupported  // Early JMAP support is exclusive to Fastmail
+        }
+        return Account(
+            id: id,
+            name: name,
+            identities: [
+                emailAddress
+            ],
+            servers: [
+                Server(
+                    .jmap,
+                    connectionSecurity: .tls,
+                    authenticationType: .password,
+                    username: emailAddress.value,
+                    hostname: "api.fastmail.com"
+                )
+            ]
+        )
+    }
+}
+
+/// Adds properties for accessing IMAP and JMAP clients associated with the account.
+extension Account {
+    /// The IMAP client associated with the account.
+    ///
+    /// - Throws: An error if the server protocol mismatches or connection/login fails.
+    /// - Returns: An `IMAPClient` instance connected and logged in.
+    var imapClient: IMAPClient {
+        get async throws {
+            if let client: IMAPClient = Self.clients[id] as? IMAPClient {
+                // IMAP Client already exists for account ID; reconnect and return
+                if !client.isConnected {
+                    try await client.connect()
+                    try await client.authenticate()
+                }
+                return client
+            } else {
+                // No client exists for account ID; make a new one, connect and return
+                guard let incomingServer else {
+                    throw IMAPError.serverProtocolMismatch
+                }
+                let client: IMAPClient = IMAPClient(try IMAP.Server(incomingServer, authorization: incomingAuthorization))
+                try await client.connect()
+                try await client.authenticate()
+                Self.clients[id] = client  // Donate to shared pool
+                return client
+            }
+        }
+    }
+
+    /// The JMAP client associated with the account.
+    ///
+    /// - Throws: An error if the server protocol mismatches or session is not found.
+    /// - Returns: A `JMAPClient` instance with an active session.
+    var jmapClient: JMAPClient {
+        get async throws {
+            if let client: JMAPClient = Self.clients[id] as? JMAPClient, client.session != nil {
+                // JMAP Client already exists for account ID; return
+                return client
+            } else {
+                // No client exists for account ID; start a new session and return
+                guard let server: Server = servers.first else {
+                    throw JMAPError.serverProtocolMismatch
+                }
+                let client: JMAPClient = try await .session(try JMAP.Server(server, authorization: authorization))
+                guard client.session != nil else {
+                    throw JMAPError.sessionNotFound
+                }
+                return client
+            }
+        }
+    }
+
+    /// The POP3 client associated with the account.
+    ///
+    /// - Throws: An error if the server protocol mismatches, connecting fails or signing in fails.
+    /// - Returns: A connected and authenticated `POP3Client`.
+    var pop3Client: POP3Client {
+        get async throws {
+            if let client: POP3Client = Self.clients[id] as? POP3Client {
+                if !client.isConnected {
+                    try await client.connect()
+                    try await client.authenticate()
+                }
+                return client
+            } else {
+                guard let incomingServer else {
+                    throw POP3Error.notConnected
+                }
+                let client: POP3Client = POP3Client(try POP3.Server(incomingServer, authorization: incomingAuthorization))
+                try await client.connect()
+                try await client.authenticate()
+                Self.clients[id] = client
+                return client
+            }
+        }
+    }
+
+    // Share existing IMAP, JMAP and POP3 clients associated with account
+    nonisolated(unsafe) private static var clients: [UUID: Any] = [:]
+}
+
+/// Adds functions for accessing emails and email details from the account.
+extension Account {
+    /// Fetches emails in the specified mailbox.
+    ///
+    /// Each returned email records the mailbox's name and UIDVALIDITY, so ``email(_:)`` can open the same mailbox later
+    /// and tell whether its UIDs still mean the same messages. Returns no emails without fetching when the server
+    /// reports the mailbox is empty.
+    ///
+    /// - Parameter mailbox: The mailbox to fetch emails from. Defaults to the INBOX.
+    /// - Throws: An error if fetching fails or protocol is not supported.
+    /// - Returns: An array of `Email` objects in the mailbox.
+    public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
+        switch emailProtocol {
+        case .imap:
+            let client: IMAPClient = try await imapClient
+            let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            guard status.messageCount != 0 else {
+                return []  // Fetching `1:*` from an empty mailbox is an error on some servers
+            }
+            let messages: MessageSet = try await client.fetch()
+            return messages.keys.sorted().reversed().map {
+                Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+            }
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            let client: POP3Client = try await pop3Client
+            let entries: [(index: Int, size: Int)] = try await client.list()
+            let identifiers: [Int: String] = try await client.uidl()
+            var emails: [Email] = []
+            // POP3 has no server-side paging; load only the newest messages.
+            for entry in entries.sorted(by: { $0.index > $1.index }).prefix(50) {
+                guard let uid: String = identifiers[entry.index] else { continue }
+                let headers: String = try await client.top(entry.index, lines: 0)
+                if let email: Email = Email(rawMessage: Data(headers.utf8), uid: uid) {
+                    emails.append(email)
+                }
+            }
+            return emails
+        }
+    }
+
+    /// Fetches a single email by its identifier.
+    ///
+    /// UIDs are only unique within a mailbox, so this opens the email's `mailboxName` before fetching. An email
+    /// without one is fetched from whichever mailbox the account's IMAP client last selected.
+    ///
+    /// The mailbox is opened read-only (`EXAMINE`), since reading needs no write access. If its UIDVALIDITY no longer
+    /// matches the email's, the email's UID may now name another message, so this throws instead of fetching (see
+    /// `UIDValidity`). thunderbird-android also downloads a message read-only, and drops a folder's stored messages
+    /// when its UIDVALIDITY changes.
+    ///
+    /// - Parameter email: The email identifier to fetch.
+    /// - Throws: An error if fetching fails, UID is not available, the mailbox's UIDVALIDITY changed, or protocol is
+    ///   unsupported.
+    /// - Returns: The fetched `Email` object.
+    public func email(_ email: Email) async throws -> Email {
+        switch emailProtocol {
+        case .imap:
+            guard let uid: UID = email.uid else {
+                throw IMAPError.capabilityNotSupported("UID")
+            }
+            let client: IMAPClient = try await imapClient
+            if let mailboxName: String = email.mailboxName {
+                let status: IMAP.Mailbox.Status = try await client.examine(mailbox: IMAP.Mailbox.Name(mailboxName))
+                if let expected: UIDValidity = email.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
+                    throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+                }
+            }
+            let message: Message = try await client.fetch(uid: uid)
+            return Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            let client: POP3Client = try await pop3Client
+            let identifiers: [Int: String] = try await client.uidl()
+            guard let index: Int = identifiers.first(where: { $0.value == email.id })?.key else {
+                throw POP3Error.invalidResponse("UIDL \(email.id) not found")
+            }
+            let rawMessage: String = try await client.retrieve(index)
+            guard let fetched: Email = Email(rawMessage: Data(rawMessage.utf8), uid: email.id) else {
+                throw POP3Error.invalidResponse("Message \(email.id) not decoded")
+            }
+            return fetched
+        }
+    }
+}
+
+/// Extends `Account` with mailbox operations on the account's incoming server, for IMAP and JMAP alike.
+///
+/// These run off the main actor with the account's shared client, and take and return only `Sendable` values, so
+/// main-actor code such as `MailboxManager` can call them without handing a client across actors.
+extension Account {
+    /// Fetch every mailbox on the account's incoming server.
+    ///
+    /// - Parameter previous: Mailboxes from an earlier fetch. An IMAP mailbox with the same name keeps its `id`,
+    ///   because IMAP has no stable mailbox identifiers of its own.
+    /// - Throws: An error if connecting, signing in or listing fails.
+    /// - Returns: The mailboxes, in the order the server listed them.
+    public func mailboxes(previous: [Mailbox] = []) async throws -> [Mailbox] {
+        switch emailProtocol {
+        case .imap:
+            let client: IMAPClient = try await imapClient
+            let listed: [(IMAP.Mailbox, IMAP.Mailbox.Status?)] = try await client.list()
+            let ids: [String: String] = Dictionary(previous.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
+            return listed.map { Mailbox($0, id: ids[$0.0.path.name.description]) }  // Transfer ids from previous list
+        case .jmap:
+            let client: JMAPClient = try await jmapClient
+            return try await client.mailboxes().map { Mailbox($0) }
+        case .pop3:
+            let client: POP3Client = try await pop3Client
+            let stat: (count: Int, size: Int) = try await client.stat()
+            return [Mailbox("INBOX", role: .inbox, totalEmails: stat.count, id: "INBOX")]
+        }
+    }
+
+    /// Fetch the emails in a mailbox, newest first.
+    ///
+    /// - Parameter mailbox: The mailbox to fetch from.
+    /// - Throws: An error if connecting, selecting the mailbox or fetching fails.
+    /// - Returns: The mailbox's emails.
+    public func emails(inMailbox mailbox: Mailbox) async throws -> [Email] {
+        switch emailProtocol {
+        case .imap:
+            return try await emails(in: mailbox)
+        case .jmap:
+            let client: JMAPClient = try await jmapClient
+            return try await client.emails(in: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)).map { Email($0) }
+        case .pop3:
+            return try await emails(in: mailbox)
+        }
+    }
+
+    /// Create a mailbox with the given name.
+    ///
+    /// - Parameter name: The full name of the new mailbox.
+    /// - Throws: An error if the server refuses or the request fails.
+    public func createMailbox(_ name: String) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await imapClient.create(mailbox: IMAP.Mailbox.Name(name))
+        case .jmap:
+            try await jmapClient.create(mailbox: JMAP.Mailbox(name: name))
+        case .pop3:
+            throw POP3Error.unsupported("mailbox management")
+        }
+    }
+
+    /// Rename a mailbox.
+    ///
+    /// - Parameters:
+    ///   - mailbox: The mailbox to rename.
+    ///   - name: Its new full name.
+    /// - Throws: An error if the server refuses or the request fails.
+    public func rename(_ mailbox: Mailbox, to name: String) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await imapClient.rename(mailbox: IMAP.Mailbox.Name(mailbox.name), to: IMAP.Mailbox.Name(name))
+        case .jmap:
+            try await jmapClient.update(mailbox: JMAP.Mailbox(name: name, isSubscribed: mailbox.isSubscribed, id: mailbox.id))
+        case .pop3:
+            throw POP3Error.unsupported("mailbox management")
+        }
+    }
+
+    /// Delete a mailbox.
+    ///
+    /// - Parameter mailbox: The mailbox to delete.
+    /// - Throws: An error if the server refuses or the request fails.
+    public func delete(_ mailbox: Mailbox) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await imapClient.delete(mailbox: IMAP.Mailbox.Name(mailbox.name))
+        case .jmap:
+            try await jmapClient.destroy(mailbox: JMAP.Mailbox(name: mailbox.name, id: mailbox.id))
+        case .pop3:
+            throw POP3Error.unsupported("mailbox management")
+        }
+    }
+
+    /// Subscribe to a mailbox, or unsubscribe from it.
+    ///
+    /// - Parameters:
+    ///   - mailbox: The mailbox to change.
+    ///   - isSubscribed: Whether the account should be subscribed to it.
+    /// - Throws: An error if the server refuses or the request fails.
+    public func setSubscribed(_ mailbox: Mailbox, _ isSubscribed: Bool) async throws {
+        switch emailProtocol {
+        case .imap:
+            let client: IMAPClient = try await imapClient
+            if isSubscribed {
+                try await client.subscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            } else {
+                try await client.unsubscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            }
+        case .jmap:
+            try await jmapClient.update(mailbox: JMAP.Mailbox(name: mailbox.name, isSubscribed: isSubscribed, id: mailbox.id))
+        case .pop3:
+            throw POP3Error.unsupported("mailbox management")
+        }
+    }
+}
+
+/// Private extension providing DNS-based checks for fastmail domains.
+private extension EmailAddress {
+    /// Checks asynchronously whether the email address is a Fastmail address by querying MX records.
+    ///
+    /// - Throws: An error if DNS query fails.
+    /// - Returns: `true` if the email address domain's MX records indicate Fastmail, otherwise `false`.
+    var isFastmail: Bool {
+        get async throws {
+            let records: [MXRecord] = try await DNSResolver.queryMX(value)
+            for record in records {
+                guard record.host.hasSuffix("messagingengine.com") else { continue }
+                return true
+            }
+            return false
+        }
+    }
+}

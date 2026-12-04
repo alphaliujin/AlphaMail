@@ -1,0 +1,19 @@
+# macOS and Xcode
+.DS_Store
+xcuserdata
+.swiftpm
+.build/
+
+# Ruby/Bundler
+fastlane/.bundle/
+fastlane/vendor/
+fastlane/Gemfile.lock
+
+# mdBook
+book/
+
+# Local build outputs and logs
+artifacts/
+
+# Fluidattacks scanner
+fluidscan-results.sarif

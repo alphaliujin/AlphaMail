@@ -1,0 +1,22 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { html } from "lit";
+import { action } from "storybook/actions";
+import "mail/components/inappnotifications/content/in-app-notification-close-button.mjs";
+
+export default {
+  title: "Widgets/In App Notifications/Close Button",
+  component: "in-app-notification-close-button",
+  tags: ["autodocs"],
+};
+
+const template = () => html`
+  <button
+    is="in-app-notification-close-button"
+    @notificationclose="${action("notificationclose")}"
+  ></button>
+`;
+
+export const InAppNotificationCloseButton = template.bind({});

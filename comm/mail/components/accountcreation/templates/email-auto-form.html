@@ -1,0 +1,221 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, you can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<template id="accountHubEmailAutoFormTemplate">
+  <form id="autoConfigEmailForm" class="account-hub-form" slot="content">
+    <div class="hub-body email-form-body">
+      <div class="account-hub-mail-setup-header">
+        <div class="account-hub-mail-setup-options">
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="nsfocus"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-nsfocus-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="qq"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-qq-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="icloud"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-icloud-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="microsoft"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-microsoft-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="gmail"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-gmail-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="netease"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-netease-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="cmcc"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-cmcc-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="ctc"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-ctc-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="unicom"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-unicom-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="sina"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-sina-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="sohu"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-sohu-mail-button"></span>
+          </button>
+          <button
+            class="account-hub-mail-setup-button"
+            type="button"
+            data-setup-type="aliyun"
+            aria-pressed="false"
+          >
+            <span data-l10n-id="account-hub-aliyun-mail-button"></span>
+          </button>
+        </div>
+      </div>
+      <div class="account-hub-mail-setup-divider">
+        <span data-l10n-id="account-hub-mail-setup-divider"></span>
+      </div>
+      <h1
+        class="account-hub-email-setup-title"
+        data-l10n-id="account-hub-email-setup-header"
+      ></h1>
+      <div class="email-account-form-fields">
+        <div class="input-control">
+          <input
+            id="realName"
+            type="text"
+            class="input-field animated"
+            aria-invalid="false"
+            aria-errormessage="nameErrorMessage"
+            placeholder=""
+            required="required"
+          />
+          <label
+            for="realName"
+            class="animated"
+            data-l10n-id="account-hub-name-label"
+            data-l10n-attrs="accesskey"
+          >
+          </label>
+          <img
+            src=""
+            data-l10n-id="account-hub-name-warning-icon"
+            alt=""
+            class="form-icon icon-danger input-warning"
+          />
+          <img src="" alt="" class="form-icon icon-success input-success" />
+          <span
+            id="nameErrorMessage"
+            class="input-error-message"
+            aria-live="polite"
+            data-l10n-id="account-hub-name-error-text"
+          >
+          </span>
+        </div>
+        <div class="email-input-container">
+          <div class="input-control" id="emailInputControl">
+            <input
+              id="email"
+              class="input-field animated"
+              aria-invalid="false"
+              aria-errormessage="emailErrorMessage"
+              type="email"
+              placeholder=""
+              required="required"
+            />
+            <label
+              for="email"
+              class="animated"
+              data-l10n-id="account-hub-email-label"
+              data-l10n-attrs="accesskey"
+            >
+            </label>
+            <img
+              id="emailWarning"
+              src=""
+              data-l10n-id="account-hub-email-warning-icon"
+              alt=""
+              class="form-icon icon-danger input-warning"
+            />
+            <img
+              id="emailSuccess"
+              src=""
+              alt=""
+              class="form-icon icon-success input-success"
+            />
+            <span
+              id="emailErrorMessage"
+              class="input-error-message"
+              aria-live="polite"
+              data-l10n-id="account-hub-email-error-text"
+            >
+            </span>
+          </div>
+          <div
+            class="input-control email-split-input-control"
+            id="emailSplitInputControl"
+            hidden
+          >
+            <label
+              class="email-split-label"
+              for="emailLocalPart"
+              data-l10n-id="account-hub-email-label"
+              data-l10n-attrs="accesskey"
+            ></label>
+            <div class="email-split-row">
+              <input
+                id="emailLocalPart"
+                type="text"
+                class="input-field"
+                placeholder="用户名"
+              />
+              <select id="emailDomain" aria-label="邮箱后缀"></select>
+            </div>
+          </div>
+          <div>
+            <button
+              id="manualConfiguration"
+              class="button link-button link-button-sm visibility-hidden"
+              type="button"
+              data-l10n-id="account-hub-email-manual-configuration"
+            ></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <button type="submit" hidden="hidden"></button>
+  </form>
+</template>

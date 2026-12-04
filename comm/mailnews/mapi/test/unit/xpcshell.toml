@@ -1,0 +1,6 @@
+[DEFAULT]
+head = "head_mapi.js"
+run-sequentially = true  # Need to use well-known port for SMTP.
+
+["test_mapisendmail.js"]
+disabled = "Not yet enabled, see bug 1526807."

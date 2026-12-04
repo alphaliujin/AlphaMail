@@ -1,0 +1,94 @@
+---
+name: PR Merged Actions
+
+# This workflow uses pull_request_target so it has access to secrets and write
+# permissions even for fork PRs, which is required to post comments.
+#
+# Security constraints that must be maintained to prevent code injection:
+#   - Do not checkout or execute any code.
+#   - Do not interpolate free-form PR fields.
+
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  pull-request-merged:
+    if: github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    environment:
+      name: botmobile
+      deployment: false
+    permissions:
+      issues: write
+    steps:
+      - name: App token generate
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        if: ${{ vars.BOT_CLIENT_ID }}
+        id: app-token
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-issues: write
+
+      # NOTE(coreycb): Enable when we have milestones similar to github.com/thunderbird/thunderbird-android/milestones
+      #
+      # - name: Get active milestone
+      #   id: milestone
+      #   env:
+      #     PR_NUMBER: ${{  github.event.pull_request.number  }}
+      #     GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+      #   run: |
+      #     # The furthest open milestone in the future should be current main
+      #     gh api repos/$GITHUB_REPOSITORY/milestones --jq '
+      #           map(select(.state == "open" and .due_on != null))
+      #           | sort_by(.due_on) | reverse
+      #           | .[0] | { number, title }
+      #           | to_entries
+      #           | map(.key + "=" + (.value|tostring)) | join("\n")' | tee -a $GITHUB_OUTPUT
+
+      - name: Thank you
+        if: |
+          github.event.pull_request.author_association != 'OWNER' &&
+          github.event.pull_request.author_association != 'MEMBER' &&
+          github.event.pull_request.author_association != 'COLLABORATOR' &&
+          github.event.pull_request.author_association != 'CONTRIBUTOR'
+        env:
+          PR_NUMBER: ${{  github.event.pull_request.number  }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          # NOTE(coreycb): Enable when we have milestones similar to github.com/thunderbird/thunderbird-android/milestones
+          #
+          # MILESTONE: ${{ steps.milestone.outputs.title }}
+          #
+          # MESSAGE: >-
+          #  Thanks for your contribution! Your pull request has been merged and will be part of
+          #  ${{ steps.milestone.outputs.title }}. We appreciate the time and effort you put into
+          #  improving Thunderbird. If you haven’t already, you’re welcome to join our Matrix chat
+          #  for contributors. It’s where we discuss development and help each other out.
+          #  https://matrix.to/#/#tb-mobile-dev:mozilla.org
+          #
+          #  Hope to see you there! 🚀📱🐦
+          MESSAGE: >-
+            Thanks for your contribution! Your pull request has been merged and will be part of
+            the initial release. We appreciate the time and effort you put into improving
+            Thunderbird. If you haven’t already, you’re welcome to join our Matrix chat for
+            contributors. It’s where we discuss development and help each other out.
+            https://matrix.to/#/#tb-mobile-dev:mozilla.org
+
+            Hope to see you there! 🚀📱🐦
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$MESSAGE"
+
+      # NOTE(coreycb): Enable when we have milestones similar to github.com/thunderbird/thunderbird-android/milestones
+      #
+      # - name: Set active milestone on PR
+      #   env:
+      #     PR_NUMBER: ${{  github.event.pull_request.number  }}
+      #     GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+      #     MILESTONE: ${{ steps.milestone.outputs.number }}
+      #   run: |
+      #     gh api --method PATCH /repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER -f milestone=$MILESTONE

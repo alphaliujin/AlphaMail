@@ -1,0 +1,12 @@
+# Before updating Sphinx or its extensions, check whether mozilla-central's
+# docs/_addons changed alongside the same update, and port those changes to
+# our docs/_addons.
+Sphinx==9.1.0
+sphinx_rtd_theme==3.1.0
+sphinx-js==5.0.3
+myst-parser[linkify]==5.1.0
+fluent.pygments==1.0
+sphinxcontrib-mermaid==2.1.1
+sphinx-copybutton==0.5.2
+sphinx-markdown-tables==0.0.17
+sphinx-design==0.7.0

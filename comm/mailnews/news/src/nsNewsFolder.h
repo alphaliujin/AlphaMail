@@ -1,0 +1,115 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+   Interface for representing News folders.
+*/
+
+#ifndef COMM_MAILNEWS_NEWS_SRC_NSNEWSFOLDER_H_
+#define COMM_MAILNEWS_NEWS_SRC_NSNEWSFOLDER_H_
+
+#include "nsMsgDBFolder.h"
+#include "nsIFile.h"
+#include "nsMsgKeySet.h"
+#include "nsIMsgNewsFolder.h"
+#include "nsCOMPtr.h"
+#include "nsIMsgFilterList.h"
+
+class nsMsgNewsFolder : public nsMsgDBFolder, public nsIMsgNewsFolder {
+ public:
+  nsMsgNewsFolder(void);
+
+  NS_DECL_ISUPPORTS_INHERITED
+  NS_DECL_NSIMSGNEWSFOLDER
+
+  // nsIMsgFolder methods:
+  NS_IMETHOD GetSubFolders(nsTArray<RefPtr<nsIMsgFolder>>& folders) override;
+
+  NS_IMETHOD UpdateFolder(bool interactive) override;
+
+  NS_IMETHOD CreateSubfolder(const nsACString& folderName) override;
+
+  NS_IMETHOD DeleteStorage() override;
+  NS_IMETHOD Rename(const nsACString& newName) override;
+
+  NS_IMETHOD GetAbbreviatedName(nsAString& aAbbreviatedName) override;
+
+  NS_IMETHOD GetExpungedBytesCount(int64_t* count);
+  NS_IMETHOD GetDeletable(bool* deletable) override;
+
+  NS_IMETHOD GetSizeOnDisk(int64_t* size) override;
+
+  NS_IMETHOD GetDBFolderInfoAndDB(nsIDBFolderInfo** folderInfo,
+                                  nsIMsgDatabase** db) override;
+
+  NS_IMETHOD DeleteMessages(nsTArray<RefPtr<nsIMsgDBHdr>> const& messages,
+                            bool interactive, bool deleteStorage, bool isMove,
+                            nsIMsgCopyServiceListener* listener,
+                            bool allowUndo) override;
+  NS_IMETHOD GetNewMessages(bool interactive,
+                            nsIUrlListener* aListener) override;
+
+  NS_IMETHOD GetCanSubscribe(bool* aResult) override;
+  NS_IMETHOD GetCanFileMessages(bool* aResult) override;
+  NS_IMETHOD GetCanCreateSubfolders(bool* aResult) override;
+  NS_IMETHOD GetCanRename(bool* aResult) override;
+  NS_IMETHOD GetCanCompact(bool* aResult) override;
+  NS_IMETHOD OnReadChanged(nsIDBChangeListener* aInstigator) override;
+
+  NS_IMETHOD DownloadMessagesForOffline(
+      nsTArray<RefPtr<nsIMsgDBHdr>> const& messages, bool interactive) override;
+  NS_IMETHOD DownloadAllForOffline(nsIUrlListener* listener,
+                                   bool interactive) override;
+
+  NS_IMETHOD Shutdown(bool shutdownChildren) override;
+
+  NS_IMETHOD GetFilterList(nsIMsgFilterList** aFilterList) override;
+  NS_IMETHOD GetEditableFilterList(nsIMsgFilterList** aFilterList) override;
+  NS_IMETHOD SetFilterList(nsIMsgFilterList* aFilterList) override;
+  NS_IMETHOD SetEditableFilterList(nsIMsgFilterList* aFilterList) override;
+  NS_IMETHOD ApplyRetentionSettings() override;
+  NS_IMETHOD GetIncomingServerType(nsACString& serverType) override;
+
+ protected:
+  virtual ~nsMsgNewsFolder();
+  // helper routine to parse the URI and update member variables
+  nsresult AbbreviatePrettyName(nsAString& prettyName, int32_t fullwords);
+  nsresult ParseFolder(nsIFile* path);
+  nsresult CreateSubFolders(nsIFile* path);
+  nsresult AddDirectorySeparator(nsIFile* path);
+  nsresult GetDatabase() override;
+
+  nsresult LoadNewsrcFileAndCreateNewsgroups();
+  int32_t RememberLine(const nsACString& line);
+  nsresult RememberUnsubscribedGroup(const nsACString& newsgroup,
+                                     const nsACString& setStr);
+  nsresult ForgetLine(void);
+  nsresult GetNewsMessages(bool interactive, bool getOld,
+                           nsIUrlListener* aListener);
+
+  int32_t HandleNewsrcLine(const char* line, uint32_t line_size);
+  virtual nsresult CreateBaseMessageURI(const nsACString& aURI) override;
+
+ protected:
+  int64_t mExpungedBytes;
+  bool mGettingNews;
+  bool mInitialized;
+  bool m_downloadMessageForOfflineUse;
+
+  RefPtr<nsMsgKeySet> mReadSet;
+
+  nsCOMPtr<nsIFile> mNewsrcFilePath;
+
+  // used for auth news
+  nsCString mGroupUsername;
+  nsCString mGroupPassword;
+
+  // the name of the newsgroup.
+  nsCString mRawName;
+
+ private:
+  nsCOMPtr<nsIMsgFilterList> mFilterList;
+};
+
+#endif  // COMM_MAILNEWS_NEWS_SRC_NSNEWSFOLDER_H_

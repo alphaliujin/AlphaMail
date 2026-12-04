@@ -1,0 +1,40 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, you can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<template id="accountHubStart">
+  <header class="hub-header">
+    <div id="welcomeHeader" class="start-header" hidden="hidden">
+      <img src="chrome://branding/content/logo-gradient.svg" alt="" />
+      <h1 data-l10n-id="account-hub-welcome-line">
+        <span data-l10n-name="brand-name"></span>
+      </h1>
+    </div>
+    <div id="defaultHeader" class="start-header" hidden="hidden">
+      <img src="chrome://branding/content/logo-gradient.svg" alt="" />
+      <h1>
+        <span
+          class="start-header-brand-name"
+          data-l10n-id="account-hub-brand"
+        ></span>
+        <span
+          class="start-header-title"
+          data-l10n-id="account-hub-title"
+        ></span>
+      </h1>
+    </div>
+  </header>
+
+  <div class="hub-body">
+    <div class="hub-body-grid"></div>
+    #ifdef MOZ_SERVICES_SYNC
+    <button
+      id="hubSyncButton"
+      data-l10n-id="account-hub-sync-button"
+      class="button button-flat"
+      type="button"
+      hidden="hidden"
+    ></button>
+    #endif // MOZ_SERVICES_SYNC
+  </div>
+</template>

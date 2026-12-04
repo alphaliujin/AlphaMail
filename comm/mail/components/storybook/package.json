@@ -1,0 +1,35 @@
+{
+  "name": "mail-storybook",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "analyze": "cem analyze",
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build-storybook": "npm run analyze && storybook build",
+    "storybook": "npm run analyze && storybook dev -p 5703 --no-open"
+  },
+  "author": "",
+  "license": "MPL-2.0",
+  "private": true,
+  "devDependencies": {
+    "@custom-elements-manifest/analyzer": "^0.8.4",
+    "@fluent/bundle": "^0.17.1",
+    "@fluent/dom": "^0.8.1",
+    "@storybook/addon-a11y": "^10.6.6",
+    "@storybook/addon-docs": "^10.6.6",
+    "@storybook/web-components": "^10.6.6",
+    "@storybook/web-components-vite": "^10.6.6",
+    "lit": "^3.3.1",
+    "postcss": "^8.5.32",
+    "storybook": "^10.6.6",
+    "vite": "^8.3.6"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

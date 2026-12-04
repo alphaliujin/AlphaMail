@@ -1,0 +1,45 @@
+---
+name: Auto Assign Reviewer
+
+# This workflow uses pull_request_target so it has access to secrets and write
+# permissions even for fork PRs, which is required to assign reviewers.
+#
+# Security constraints that must be maintained to prevent code injection:
+#   - Do not checkout or execute any code.
+#   - Do not interpolate free-form PR fields.
+
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
+    types: [review_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  assign-reviewer:
+    runs-on: ubuntu-latest
+    environment:
+      name: botmobile
+      deployment: false
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: App token generate
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        if: ${{ vars.BOT_CLIENT_ID }}
+        id: app-token
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Assign reviewer to PR
+        if: ${{ github.event.requested_reviewer }}
+        env:
+          PR_REVIEWER: ${{ github.event.requested_reviewer.login }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" -f "assignees[]=$PR_REVIEWER"

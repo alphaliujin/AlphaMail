@@ -1,0 +1,218 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import Account
+import BoltUI
+import SwiftUI
+
+/// The mail domains of the NSFOCUS mail service.
+enum NSFOCUSDomain: String, CaseIterable, Identifiable, Hashable {
+    case external = "@nsfocus.com"
+    case intra = "@intra.nsfocus.com"
+
+    var id: String { rawValue }
+}
+
+/// Adds an account using a provider preset.
+struct ProviderSetupView: View {
+    /// - Parameters:
+    ///   - provider: Preset to create the account with.
+    ///   - isPresented: Binding to the presenting sheet; set to `false` when the account is saved.
+    init(_ provider: ProviderPreset, isPresented: Binding<Bool> = .constant(false)) {
+        self.provider = provider
+        _isPresented = isPresented
+    }
+
+    @Environment(AccountManager.self) private var accountManager
+    @Binding private var isPresented: Bool
+    private let provider: ProviderPreset
+    @State private var email: String = ""
+    @State private var nsfocusAccount: String = ""
+    @State private var nsfocusDomain: NSFOCUSDomain = .external
+    @State private var label: String = ""
+    @State private var incomingPassword: String = ""
+    @State private var outgoingPassword: String = ""
+    @State private var isSaving: Bool = false
+    @State private var errorMessage: String?
+
+    private var isNSFOCUS: Bool { provider == .nsfocus }
+    private var isInternalNSFOCUS: Bool { isNSFOCUS && nsfocusDomain == .intra }
+    private var fullEmail: String {
+        isNSFOCUS ? nsfocusAccount + nsfocusDomain.rawValue : email
+    }
+    private var isDisabled: Bool {
+        guard !outgoingPassword.isEmpty, !isSaving else { return true }
+        return !fullEmail.isEmailAddress
+    }
+
+    /// Save the preset account, probing the NSFOCUS external incoming ports before dismissing.
+    private func save() async {
+        guard !isDisabled else { return }
+        isSaving = true
+        defer { isSaving = false }
+        let address: String = fullEmail
+        var incomingPort: Int = 995
+        var incomingPasswordToUse: String = incomingPassword
+        if isNSFOCUS && !isInternalNSFOCUS {
+            let username: String = EmailAddress(address).local ?? address
+            let candidate: String = incomingPassword.isEmpty ? outgoingPassword : incomingPassword
+            async let preferredPort: POP3ProbeOutcome = POP3Probe.probe(
+                hostname: "mail.nsfocus.com",
+                port: 996,
+                username: username,
+                password: candidate
+            )
+            async let standardPort: POP3ProbeOutcome = POP3Probe.probe(
+                hostname: "mail.nsfocus.com",
+                port: 995,
+                username: username,
+                password: candidate
+            )
+            let (preferred, standard): (POP3ProbeOutcome, POP3ProbeOutcome) = await (preferredPort, standardPort)
+            switch (preferred, standard) {
+            case (.success, _):
+                incomingPort = 996
+            case (_, .success):
+                incomingPort = 995
+            case (.authenticationFailed, _), (_, .authenticationFailed):
+                errorMessage = NSLocalizedString("provider_setup_failed_auth", comment: "")
+                return
+            default:
+                errorMessage = NSLocalizedString("provider_setup_failed", comment: "")
+                return
+            }
+            incomingPasswordToUse = candidate
+        }
+        guard
+            let account: Account = provider.makeAccount(
+                email: address,
+                label: label,
+                incomingPassword: incomingPasswordToUse,
+                outgoingPassword: outgoingPassword,
+                incomingPort: incomingPort
+            )
+        else {
+            return
+        }
+        accountManager.set(account)
+        isPresented = false
+    }
+
+    /// Move a pasted full address into the account field and domain picker.
+    private func normalizeNSFOCUSAccount() {
+        let value: String = nsfocusAccount.trimmingCharacters(in: .whitespaces)
+        guard let at: String.Index = value.firstIndex(of: "@") else { return }
+        guard let domain: NSFOCUSDomain = NSFOCUSDomain(rawValue: String(value[at...]).lowercased()) else { return }
+        nsfocusDomain = domain
+        nsfocusAccount = String(value[..<at])
+    }
+
+    // MARK: View
+    var body: some View {
+        Form {
+            Section {
+                if isNSFOCUS {
+                    TextField("you", text: $nsfocusAccount)
+                        .formInput("account_server_settings_email_value_label", isRequired: true)
+                        .autoFormattingDisabled()
+                        #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .submitLabel(.continue)
+                        #endif
+                        .onChange(of: nsfocusAccount) {
+                            normalizeNSFOCUSAccount()
+                        }
+                    Picker("provider_nsfocus_domain_label", selection: $nsfocusDomain) {
+                        ForEach(NSFOCUSDomain.allCases) { domain in
+                            Text(domain.rawValue).tag(domain)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if nsfocusAccount.contains("@") {
+                        Text("provider_nsfocus_local_part_hint")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } else {
+                    TextField(provider.emailPlaceholder, text: $email)
+                        .formInput("account_server_settings_email_value_label", isRequired: true)
+                        .autoFormattingDisabled()
+                        #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .submitLabel(.continue)
+                        #endif
+                }
+                TextField("Pat Example", text: $label)
+                    .formInput("account_server_settings_email_label_label")
+                    .autoFormattingDisabled()
+            }
+            Section {
+                if isNSFOCUS && !isInternalNSFOCUS {
+                    PasswordField("provider_outgoing_password_label", text: $outgoingPassword)
+                        .formInput("provider_outgoing_password_label", isRequired: true)
+                    PasswordField("provider_incoming_password_label", text: $incomingPassword)
+                        .formInput("provider_incoming_password_label")
+                    Text("provider_nsfocus_external_hint")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if isNSFOCUS {
+                    PasswordField("account_server_settings_authentication_password_cleartext", text: $outgoingPassword)
+                        .formInput("account_server_settings_authentication_password_cleartext", isRequired: true)
+                    Text("provider_nsfocus_internal_hint")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    PasswordField("account_server_settings_authentication_password_cleartext", text: $outgoingPassword)
+                        .formInput("account_server_settings_authentication_password_cleartext", isRequired: true)
+                    if let hintKey: String = provider.passwordHintKey {
+                        Text(LocalizedStringKey(hintKey))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: {
+                Task { await save() }
+            }) {
+                HStack {
+                    if isSaving {
+                        ProgressView()
+                    }
+                    Text("save_button")
+                }
+                .padding(5.5)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isDisabled)
+            .padding()
+        }
+        .navigationTitle(LocalizedStringKey(provider.titleKey))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .alert(
+            "provider_setup_failed_title",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        ) {
+            Button("done_button") {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+}
+
+#Preview("Provider Setup") {
+    @Previewable @State var accountManager: AccountManager = AccountManager()
+
+    NavigationStack {
+        ProviderSetupView(.qq)
+            .environment(accountManager)
+    }
+}
