@@ -106,7 +106,7 @@ extension MailStore {
             return Email(rawMessage: data, uid: uid, mailboxName: email.mailboxName ?? "INBOX")
         case .body:
             let body: StoredContentBody = try JSONDecoder().decode(StoredContentBody.self, from: data)
-            var result: Email = try newestEmail(for: key) ?? email
+            var result: Email = email
             result.body = EmailBody(html: body.html, text: body.text, attachments: [])
             return result
         case .metadata:
@@ -309,26 +309,5 @@ extension MailStore {
         for url in urls where FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
             try FileManager.default.removeItem(at: url)
         }
-    }
-
-    private func newestEmail(for key: String) throws -> Email? {
-        let rows: [[SQLiteValue]] = try database.query(
-            """
-            SELECT m.mailbox, mb.uid_validity,
-                   m.uid, m.message_id, m.thread_id, m.in_reply_to, m.addresses, m.subject, m.sent, m.received, m.flags
-            FROM messages AS m
-            LEFT JOIN mailboxes AS mb ON mb.account_id = m.account_id AND mb.name = m.mailbox
-            WHERE m.account_id = ? AND m.content_key = ?
-            ORDER BY m.received DESC, m.uid DESC
-            LIMIT 1
-            """,
-            [.text(accountID), .text(key)]
-        )
-        guard let row: [SQLiteValue] = rows.first else {
-            return nil
-        }
-        let mailbox: Mailbox = Mailbox(row[0].text ?? "")
-        let uidValidity: UIDValidity? = row[1].integer.flatMap { UIDValidity(exactly: $0) }
-        return email(from: Array(row[2...]), in: mailbox, uidValidity: uidValidity)
     }
 }
