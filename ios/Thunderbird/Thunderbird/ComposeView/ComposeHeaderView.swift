@@ -108,6 +108,15 @@ struct MultiAddressBar: View {
     private var headerText: LocalizedStringResource
     @Binding private var entryText: [String]
     @State private var entryString: String = ""
+    @State private var suggestions: [ContactAddress] = []
+    @Environment(ContactDirectory.self) private var contacts: ContactDirectory
+
+    private func addEntry(_ value: String) {
+        guard value.isEmailAddress else { return }
+        entryText.append(value)
+        entryString = ""
+        suggestions = []
+    }
 
     // MARK: View
     var body: some View {
@@ -123,11 +132,31 @@ struct MultiAddressBar: View {
                     .autocorrectionDisabled()
                     .focusable()
                     .onSubmit {
-                        if entryString.isEmailAddress {
-                            entryText.append(entryString)
-                            entryString = ""
-                        }
+                        addEntry(entryString)
                     }
+                    .onChange(of: entryString) {
+                        suggestions = contacts.suggestions(for: entryString)
+                    }
+            }
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(suggestions) { suggestion in
+                        Button {
+                            addEntry(suggestion.address)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                if !suggestion.name.isEmpty {
+                                    Text(suggestion.name)
+                                        .font(.subheadline)
+                                }
+                                Text(suggestion.address)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             HStackWrap {
                 ForEach(entryText, id: \.self) { email in
@@ -137,6 +166,9 @@ struct MultiAddressBar: View {
         }
         .padding()
         .background(.gray, in: RoundedRectangle(cornerRadius: 24))
+        .task {
+            await contacts.load()
+        }
     }
 }
 
@@ -168,7 +200,9 @@ struct EmailPill: View {
 
 #Preview {
     @Previewable @State var accountManager: AccountManager = AccountManager()
+    @Previewable @State var contacts: ContactDirectory = ContactDirectory()
 
     ComposeHeaderView()
         .environment(accountManager)
+        .environment(contacts)
 }

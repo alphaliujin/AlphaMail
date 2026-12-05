@@ -14,6 +14,7 @@ struct App: SwiftUI.App {
     @State private var accountManager: AccountManager = AccountManager()
     @State private var mailboxManager: UnifiedMailboxManager = UnifiedMailboxManager()
     @State private var featureFlags: FeatureFlags = FeatureFlags(distribution: .current)
+    @State private var contacts: ContactDirectory = ContactDirectory()
     @State private var showAlert = false
 
     // MARK: App
@@ -24,6 +25,7 @@ struct App: SwiftUI.App {
                     .environment(accountManager)
                     .environment(mailboxManager)
                     .environment(featureFlags)
+                    .environment(contacts)
                 if showAlert {
                     FeatureNotImplementedView()
                 }
