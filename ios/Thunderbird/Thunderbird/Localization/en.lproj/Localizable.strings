@@ -150,6 +150,11 @@
 "provider_sina_name" = "Sina Mail";
 "provider_sohu_name" = "Sohu Mail";
 "provider_aliyun_name" = "Alibaba Cloud Mail";
+"provider_gmail_name" = "Gmail";
+"provider_microsoft_name" = "Microsoft";
+"provider_oauth_password_hint" = "Sign in through your provider's web page. AlphaMail never stores your password.";
+"oauth_continue_button" = "Continue to Sign In";
+"oauth_client_registration_needed" = "This build uses a placeholder OAuth client ID, so sign-in can't finish. Set AlphaMailGoogleClientID or AlphaMailMicrosoftClientID in Info.plist to a client registered for this app.";
 "provider_code_password_hint" = "Enable IMAP/SMTP on the provider's website and use its authorization or app password.";
 "provider_aliyun_password_hint" = "Usually your account login password.";
 "provider_subtitle_imap" = "IMAP";

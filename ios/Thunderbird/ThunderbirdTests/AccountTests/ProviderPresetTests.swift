@@ -111,4 +111,32 @@ struct ProviderPresetTests {
         )
         #expect(account.deletePolicy == .after(days: 14))
     }
+
+    @Test func makeAccount_usesOAuthServers_forGmail() throws {
+        let account: Account = try #require(
+            ProviderPreset.gmail.makeAccount(email: "user@gmail.com", label: "User", outgoingPassword: "")
+        )
+        #expect(account.authenticationType == .oauth2)
+        #expect(account.incomingServer?.hostname == "imap.gmail.com")
+        #expect(account.incomingServer?.port == 993)
+        #expect(account.outgoingServer?.hostname == "smtp.gmail.com")
+        #expect(account.outgoingServer?.port == 465)
+        #expect(account.outgoingServer?.connectionSecurity == .tls)
+        #expect(account.authorization.password.isEmpty)
+    }
+
+    @Test func makeAccount_usesOAuthServers_forMicrosoft() throws {
+        let account: Account = try #require(
+            ProviderPreset.microsoft.makeAccount(email: "user@outlook.com", label: "", outgoingPassword: "")
+        )
+        #expect(account.authenticationType == .oauth2)
+        #expect(account.incomingServer?.hostname == "outlook.office365.com")
+        #expect(account.outgoingServer?.hostname == "smtp-mail.outlook.com")
+        #expect(account.outgoingServer?.port == 587)
+        #expect(account.outgoingServer?.connectionSecurity == .startTLS)
+    }
+
+    @Test func domains_microsoft_listsOutlookAndHotmail() {
+        #expect(ProviderPreset.microsoft.domains?.map(\.domain) == ["@outlook.com", "@hotmail.com"])
+    }
 }

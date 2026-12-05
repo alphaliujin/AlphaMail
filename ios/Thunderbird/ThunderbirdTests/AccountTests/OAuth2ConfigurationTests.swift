@@ -100,4 +100,18 @@ struct OAuth2ConfigurationTests {
         // Assert
         #expect(actual == false)
     }
+
+    @Test func googleClientID_usesOverride_whenProvided() {
+        let configuration: OAuth2.Configuration = .google(clientID: "custom-client")
+
+        #expect(configuration.clientID == "custom-client")
+        #expect(configuration.hosts.contains("gmail.com"))
+    }
+
+    @Test func microsoftClientID_usesOverride_whenProvided() {
+        let configuration: OAuth2.Configuration = .microsoft(clientID: "custom-client")
+
+        #expect(configuration.clientID == "custom-client")
+        #expect(configuration.hosts.contains("outlook.com"))
+    }
 }

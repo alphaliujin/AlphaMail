@@ -88,6 +88,11 @@
 "provider_sina_name" = "新浪邮箱";
 "provider_sohu_name" = "搜狐邮箱";
 "provider_aliyun_name" = "阿里云邮箱";
+"provider_gmail_name" = "Gmail";
+"provider_microsoft_name" = "Microsoft";
+"provider_oauth_password_hint" = "通过服务商网页登录，AlphaMail 不会保存你的密码。";
+"oauth_continue_button" = "继续登录";
+"oauth_client_registration_needed" = "当前版本使用的是占位 OAuth 客户端 ID，登录无法完成。请在 Info.plist 中将 AlphaMailGoogleClientID 或 AlphaMailMicrosoftClientID 换成本应用注册的客户端 ID。";
 "provider_code_password_hint" = "通常需要在网页版开启 IMAP/SMTP，并使用授权码或客户端专用密码。";
 "provider_aliyun_password_hint" = "通常使用账户登录密码。";
 "provider_subtitle_imap" = "IMAP";

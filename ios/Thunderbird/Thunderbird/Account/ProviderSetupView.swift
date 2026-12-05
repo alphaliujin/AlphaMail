@@ -49,6 +49,8 @@ struct ProviderSetupView: View {
     @State private var saveIncomingPassword: Bool = true
     @State private var isSaving: Bool = false
     @State private var errorMessage: String?
+    @State private var oauthAccount: Account?
+    @State private var showOAuthSetup: Bool = false
 
     private var isNSFOCUS: Bool { provider == .nsfocus }
     private var isInternalNSFOCUS: Bool { isNSFOCUS && nsfocusDomain == .intra }
@@ -63,8 +65,8 @@ struct ProviderSetupView: View {
         return email
     }
     private var isDisabled: Bool {
-        guard !outgoingPassword.isEmpty, !isSaving else { return true }
-        return !fullEmail.isEmailAddress
+        guard !isSaving, fullEmail.isEmailAddress else { return true }
+        return !provider.requiresOAuth && outgoingPassword.isEmpty
     }
 
     /// Save the preset account, probing the NSFOCUS external incoming ports before dismissing.
@@ -120,6 +122,13 @@ struct ProviderSetupView: View {
         }
         accountManager.set(account)
         isPresented = false
+    }
+
+    /// Create the OAuth account from the entered address and open the provider's sign-in page.
+    private func continueOAuth() {
+        guard let account: Account = provider.makeAccount(email: fullEmail, label: label) else { return }
+        oauthAccount = account
+        showOAuthSetup = true
     }
 
     /// Move a pasted full address into the account field and domain picker.
@@ -203,7 +212,19 @@ struct ProviderSetupView: View {
                     .autoFormattingDisabled()
             }
             Section {
-                if isNSFOCUS && !isInternalNSFOCUS {
+                if provider.requiresOAuth {
+                    if let hintKey: String = provider.passwordHintKey {
+                        Text(LocalizedStringKey(hintKey))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        continueOAuth()
+                    } label: {
+                        Text("oauth_continue_button")
+                    }
+                    .disabled(!fullEmail.isEmailAddress)
+                } else if isNSFOCUS && !isInternalNSFOCUS {
                     PasswordField("provider_outgoing_password_label", text: $outgoingPassword)
                         .formInput("provider_outgoing_password_label", isRequired: true)
                     PasswordField("provider_incoming_password_label", text: $incomingPassword)
@@ -244,21 +265,23 @@ struct ProviderSetupView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Button(action: {
-                Task { await save() }
-            }) {
-                HStack {
-                    if isSaving {
-                        ProgressView()
+            if !provider.requiresOAuth {
+                Button(action: {
+                    Task { await save() }
+                }) {
+                    HStack {
+                        if isSaving {
+                            ProgressView()
+                        }
+                        Text("save_button")
                     }
-                    Text("save_button")
+                    .padding(5.5)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(5.5)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.borderedProminent)
+                .disabled(isDisabled)
+                .padding()
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(isDisabled)
-            .padding()
         }
         .navigationTitle(LocalizedStringKey(provider.titleKey))
         #if os(iOS)
@@ -274,6 +297,11 @@ struct ProviderSetupView: View {
             Button("done_button") {}
         } message: {
             Text(errorMessage ?? "")
+        }
+        .navigationDestination(isPresented: $showOAuthSetup) {
+            if let oauthAccount {
+                OAuthProviderSetupView(provider, account: oauthAccount, isPresented: $isPresented)
+            }
         }
     }
 }

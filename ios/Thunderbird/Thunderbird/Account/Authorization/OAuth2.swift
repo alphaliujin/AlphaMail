@@ -56,6 +56,15 @@ extension OAuth2.Configuration: @retroactive CaseIterable {
     // MARK: Google
     /// Gmail and Google Workspace, matching `gmail.com`, `googlemail.com` and `google.com` hosts.
     static var google: Self {
+        google(clientID: clientIDOverride("AlphaMailGoogleClientID") ?? googleBuiltInClientID)
+    }
+
+    /// The client ID Thunderbird registers with Google. AlphaMail's redirect URI isn't registered for it, so a build
+    /// that uses it can't finish sign-in.
+    static let googleBuiltInClientID: String = "769997220831-n207vus74snfmeoeagphatkrco9ckb7s.apps.googleusercontent.com"
+
+    /// Gmail and Google Workspace with a specific client ID.
+    static func google(clientID: String) -> Self {
         try! Self(
             authURI: "https://accounts.google.com/o/oauth2/v2/auth",
             tokenURI: "https://oauth2.googleapis.com/token",
@@ -64,7 +73,7 @@ extension OAuth2.Configuration: @retroactive CaseIterable {
             scope: [
                 "https://mail.google.com/"
             ],
-            clientID: "769997220831-n207vus74snfmeoeagphatkrco9ckb7s.apps.googleusercontent.com",
+            clientID: clientID,
             hosts: [
                 "googlemail.com",
                 "google.com",
@@ -76,6 +85,15 @@ extension OAuth2.Configuration: @retroactive CaseIterable {
     // MARK: Microsoft
     /// Outlook and Microsoft 365, matching `outlook.com` and `office365.com` hosts.
     static var microsoft: Self {
+        microsoft(clientID: clientIDOverride("AlphaMailMicrosoftClientID") ?? microsoftBuiltInClientID)
+    }
+
+    /// The client ID Thunderbird registers with Microsoft. AlphaMail's redirect URI isn't registered for it, so a
+    /// build that uses it can't finish sign-in.
+    static let microsoftBuiltInClientID: String = "22c6c0b6-8265-4475-9cb8-b8f225837d93"
+
+    /// Outlook and Microsoft 365 with a specific client ID.
+    static func microsoft(clientID: String) -> Self {
         try! Self(
             authURI: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
             tokenURI: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -89,7 +107,7 @@ extension OAuth2.Configuration: @retroactive CaseIterable {
                 "https://outlook.office.com/SMTP.Send",
                 "offline_access"
             ],
-            clientID: "22c6c0b6-8265-4475-9cb8-b8f225837d93",
+            clientID: clientID,
             hosts: [
                 "office365.com",
                 "outlook.com"
@@ -127,6 +145,16 @@ extension OAuth2.Configuration: @retroactive CaseIterable {
             .microsoft,
             .yahoo
         ]
+    }
+
+    /// The client ID set in the app's Info.plist, when it isn't empty.
+    private static func clientIDOverride(_ key: String) -> String? {
+        guard let value: String = Bundle.main.object(forInfoDictionaryKey: key) as? String,
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return value
     }
 }
 

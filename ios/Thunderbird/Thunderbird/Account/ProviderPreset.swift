@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Account
+import Autoconfiguration
 import Foundation
 
 /// One mail domain offered by a provider, with the server hosts that serve it.
@@ -26,6 +27,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
     case sina
     case sohu
     case aliyun
+    case gmail
+    case microsoft
 
     var id: String { rawValue }
 
@@ -51,8 +54,32 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
                 ProviderDomain(domain: "@126.com", incomingHost: "imap.126.com", outgoingHost: "smtp.126.com"),
                 ProviderDomain(domain: "@yeah.net", incomingHost: "imap.yeah.net", outgoingHost: "smtp.yeah.net")
             ]
+        case .gmail:
+            [ProviderDomain(domain: "@gmail.com", incomingHost: "imap.gmail.com", outgoingHost: "smtp.gmail.com")]
+        case .microsoft:
+            ["@outlook.com", "@hotmail.com"].map {
+                ProviderDomain(domain: $0, incomingHost: "outlook.office365.com", outgoingHost: "smtp-mail.outlook.com")
+            }
         case .chinaMobile, .chinaTelecom, .chinaUnicom, .sina, .sohu, .aliyun:
             nil
+        }
+    }
+
+    /// Whether the provider signs in through OAuth2 instead of a password.
+    var requiresOAuth: Bool {
+        switch self {
+        case .gmail, .microsoft: true
+        default: false
+        }
+    }
+
+    /// Whether the provider's OAuth2 client ID is still Thunderbird's own, which doesn't accept AlphaMail's redirect
+    /// URI, so sign-in can't finish until a client registered for this app is set in Info.plist.
+    var oauthClientNeedsRegistration: Bool {
+        switch self {
+        case .gmail: OAuth2.Configuration.google.clientID == OAuth2.Configuration.googleBuiltInClientID
+        case .microsoft: OAuth2.Configuration.microsoft.clientID == OAuth2.Configuration.microsoftBuiltInClientID
+        default: false
         }
     }
 
@@ -72,6 +99,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         case .sina: "provider_sina_name"
         case .sohu: "provider_sohu_name"
         case .aliyun: "provider_aliyun_name"
+        case .gmail: "provider_gmail_name"
+        case .microsoft: "provider_microsoft_name"
         }
     }
 
@@ -91,6 +120,7 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         case .netease: "provider_netease_password_hint"
         case .chinaMobile, .chinaTelecom, .chinaUnicom, .sina, .sohu: "provider_code_password_hint"
         case .aliyun: "provider_aliyun_password_hint"
+        case .gmail, .microsoft: "provider_oauth_password_hint"
         case .nsfocus: nil
         }
     }
@@ -108,6 +138,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         case .sina: "you@sina.com"
         case .sohu: "you@sohu.com"
         case .aliyun: "you@aliyun.com"
+        case .gmail: "you@gmail.com"
+        case .microsoft: "you@outlook.com"
         }
     }
 
@@ -118,14 +150,14 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
     ///   - label: Optional display name for the identity.
     ///   - incomingPassword: Password for the incoming server. NSFOCUS external mail can use a different one from
     ///     the outgoing password; empty means use the outgoing password.
-    ///   - outgoingPassword: Password for the outgoing server.
+    ///   - outgoingPassword: Password for the outgoing server. Ignored for providers that sign in with OAuth2.
     ///   - incomingPort: Port for the incoming server. The NSFOCUS external preset probes 996 before 995.
     /// - Returns: The configured account.
     func makeAccount(
         email: String,
         label: String,
         incomingPassword: String = "",
-        outgoingPassword: String,
+        outgoingPassword: String = "",
         incomingPort: Int = 995,
         deletePolicy: DeletePolicy = .never,
         savesIncomingPassword: Bool = true
@@ -152,9 +184,13 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
             incoming.server(.imap, for: address, hosts: hosts),
             outgoing.server(.smtp, for: address, hosts: hosts)
         ]
-        account.authorization = .basic(user: address.value, password: outgoingPassword)
-        account.incomingAuthorization = .basic(user: address.value, password: outgoingPassword)
-        account.outgoingAuthorization = .basic(user: address.value, password: outgoingPassword)
+        if requiresOAuth {
+            account.authenticationType = .oauth2
+        } else {
+            account.authorization = .basic(user: address.value, password: outgoingPassword)
+            account.incomingAuthorization = .basic(user: address.value, password: outgoingPassword)
+            account.outgoingAuthorization = .basic(user: address.value, password: outgoingPassword)
+        }
         return account
     }
 
@@ -218,6 +254,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         case .sina: ServerPreset(hostname: "imap.sina.com", port: 993, security: .tls, username: .address)
         case .sohu: ServerPreset(hostname: "imap.sohu.com", port: 993, security: .tls, username: .address)
         case .aliyun: ServerPreset(hostname: "imap.aliyun.com", port: 993, security: .tls, username: .address)
+        case .gmail: ServerPreset(hostname: "imap.gmail.com", port: 993, security: .tls, username: .address)
+        case .microsoft: ServerPreset(hostname: "outlook.office365.com", port: 993, security: .tls, username: .address)
         }
     }
 
@@ -233,6 +271,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         case .sina: ServerPreset(hostname: "smtp.sina.com", port: 465, security: .tls, username: .address)
         case .sohu: ServerPreset(hostname: "smtp.sohu.com", port: 465, security: .tls, username: .address)
         case .aliyun: ServerPreset(hostname: "smtp.aliyun.com", port: 465, security: .tls, username: .address)
+        case .gmail: ServerPreset(hostname: "smtp.gmail.com", port: 465, security: .tls, username: .address)
+        case .microsoft: ServerPreset(hostname: "smtp-mail.outlook.com", port: 587, security: .startTLS, username: .address)
         }
     }
 }
