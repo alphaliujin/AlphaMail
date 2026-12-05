@@ -85,27 +85,36 @@ Start the idb helper once per simulator boot, then run the bundled driver (setup
 
 ```sh
 export PATH=$HOME/.local/bin:$PATH
-export DEVELOPER_DIR=/Applications/Xcode-27.1.0.app/Contents/Developer   # idb_companion exits with "Xcode is required" without it
+export DEVELOPER_DIR=$(xcode-select -p)   # idb_companion exits with "Xcode is required" without it
 idb_companion --udid $U >/tmp/companion.log 2>&1 &   # note the port in the log, normally 10882
 sleep 4; idb connect localhost 10882
 UDID=$U python3 .agents/skills/local-imap-sim/scripts/register.py   # args: email name password expected-subject
 ```
 
-`scripts/register.py` taps through Welcome -> Add Account (email and name) -> Manual Account Setup -> IMAP `localhost:3143`,
-SMTP `localhost:3025`, security None, password auth -> Save, then waits up to 20 s for the seeded subject to appear in
-the inbox. It exits 0 on success; on failure it prints the alert text (e.g. "IMAP: Authentication credential not found").
-It also dismisses the typing-tip popup and iOS's "Save Password?" prompt.
+`scripts/register.py` taps through Welcome -> Add Account -> the provider list, scrolls to Manual Account Setup,
+fills the email/name and IMAP `localhost:3143` / SMTP `localhost:3025` fields, sets security None and password auth,
+taps Save, then waits up to 20 s for the seeded subject to appear in the inbox. It exits 0 on success; on failure it
+prints the alert text (e.g. "IMAP: Authentication credential not found"). It also dismisses the typing-tip popup and
+iOS's "Save Password?" prompt.
 
 Why the flow is shaped this way:
-- The email and name go on the **first** Add Account screen: the manual form copies them from there (#601). Typing the
-  email only in the manual form loses the password (audit item 1).
-- There is no username field; the email address is the login, and the seeded recipient must equal it exactly (GreenMail
-  silently creates an empty mailbox for any other name; check `curl localhost:8080/api/user`).
-- The "Use SSL/TLS" picker already reads "None". Do not use Settings > Add Account: it is a different flow (`ManualAccount`).
+- The Add Account sheet opens on the provider grid (P2 account hub); Manual Account Setup is below the fold and its
+  header is a different screen from the provider entries, so the script scrolls the sheet before tapping it.
+- The manual form carries both the email address and the display name; there is no username field. The email address is
+  the login, and the seeded recipient must equal it exactly (GreenMail silently creates an empty mailbox for any other
+  name; check `curl localhost:8080/api/user`).
+- Both "Connection Security" popups already read "None". Do not use Settings > Add Account: it is a different flow (`ManualAccount`).
 - A password saved by an earlier run **survives uninstall** (simulator keychain) and comes back prefilled; the script
   replaces it.
-- The Save button can sit below the visible area, so the script taps the toolbar's blue check instead.
+- The Save button can sit below the visible area; the script scrolls to it, and the toolbar's blue check does the same.
 - The sheet scrolls when the keyboard opens, so the script re-reads the accessibility tree before every tap.
+- SwiftUI toggles and navigation back buttons ignore coordinate (HID) taps; use an accessibility press, e.g.
+  `idb ui tap --api ax --udid $U "New Mail Notifications"` or `... "INBOX"`.
+- `idb ui text` cannot type non-ASCII (CJK is dropped). To search in Chinese, copy from inside the simulator with the
+  host locale set to UTF-8, then long-press the field and tap Paste:
+  `printf '项目进度报告' | LC_ALL=en_US.UTF-8 xcrun simctl pbcopy $U`, then
+  `idb ui tap --duration 1.0 --udid $U <x> <y>` and tap the "Paste" menu item. Without the UTF-8 `LC_ALL`,
+  `simctl pbcopy` fails with "The file couldn't be opened using the specified text encoding".
 
 Setting up idb (one time): `brew tap facebook/fb && brew trust --formula facebook/fb/idb-companion && brew install idb-companion pipx && pipx install fb-idb`.
 Manual driving: `idb ui describe-all --udid $U` (JSON tree, frames in points), `idb ui tap --udid $U <x> <y>`,

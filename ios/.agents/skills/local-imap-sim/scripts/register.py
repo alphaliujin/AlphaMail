@@ -11,6 +11,7 @@ U = os.environ["UDID"]
 EMAIL, NAME, PASSWORD, SUBJECT = (sys.argv[1:] + [None] * 4)[:4]
 EMAIL, NAME = EMAIL or "alice@localhost", NAME or "Alice"
 PASSWORD, SUBJECT = PASSWORD or "password", SUBJECT or "Hello from GreenMail"
+SCREEN_H = 874
 
 
 def tree():
@@ -35,8 +36,29 @@ def center(e):
     return str(int(f["x"] + f["width"] / 2)), str(int(f["y"] + f["height"] / 2))
 
 
-def tap(label, optional=False, prefix=False):
-    e = find(lambda e: (e.get("AXLabel") or "").startswith(label) if prefix else e.get("AXLabel") == label)
+def onscreen(e):
+    f = e["frame"]
+    return f["y"] >= 0 and f["y"] + f["height"] <= SCREEN_H - 14
+
+
+def swipe_up():
+    idb("swipe", "--duration", "0.3", "200", "700", "200", "400")
+    time.sleep(0.8)
+
+
+def scrolled(pred):
+    e = find(pred)
+    for _ in range(6):
+        if e and onscreen(e):
+            return e
+        swipe_up()
+        e = find(pred)
+    return None
+
+
+def tap(label, optional=False, prefix=False, scroll=False):
+    pred = lambda e: (e.get("AXLabel") or "").startswith(label) if prefix else e.get("AXLabel") == label
+    e = scrolled(pred) if scroll else find(pred)
     if not e:
         if optional:
             return False
@@ -46,9 +68,14 @@ def tap(label, optional=False, prefix=False):
     return True
 
 
-def field(placeholder, text, clear=False):
+def field(placeholder, text, clear=False, scroll=False):
     # A password left in the keychain by an earlier run (it survives uninstall) is prefilled as dots.
-    e = find(lambda e: e.get("role") == "AXTextField" and (e.get("AXValue") == placeholder or (placeholder == "Password" and (e.get("AXValue") or "").startswith("•"))))
+    def match(e):
+        return e.get("role") == "AXTextField" and (
+            e.get("AXValue") == placeholder or (placeholder == "Password" and (e.get("AXValue") or "").startswith("•"))
+        )
+
+    e = scrolled(match) if scroll else find(match)
     if not e:
         sys.exit(f"missing field: {placeholder}")
     idb("tap", *center(e))
@@ -64,22 +91,21 @@ def field(placeholder, text, clear=False):
 
 tap("Get started")
 tap("Continue", optional=True)  # typing-tip popup
-# Email and name go on the first screen: the manual form copies them from here (#601).
+tap("Manual Account Setup", scroll=True)
 field("your.email@example.com", EMAIL)
 field("Pat Example", NAME)
-tap("Manual Account Setup")
 field("imap.example.com", "localhost")
 field("993", "3143", clear=True)
 field("smtp.example.com", "localhost")
 field("587", "3025", clear=True)
-tap("Authentication Type,", prefix=True)
-tap("Password")
-field("Password", PASSWORD, clear=True)
+tap("Authentication Type,", prefix=True, scroll=True)
+tap("Password", scroll=True)
+field("Password", PASSWORD, clear=True, scroll=True)
 save = find(lambda e: e.get("AXLabel") == "Save")
-if save and save["frame"]["y"] + save["frame"]["height"] < 900:
+if save and onscreen(save):
     tap("Save")
-else:  # the Save button can be below the visible area; the toolbar's blue check (not in the tree) does the same
-    idb("tap", "398", "104")
+else:  # the Save button can be below the visible area; the toolbar's blue check does the same
+    idb("tap", "363", "101")
     time.sleep(1)
 
 for _ in range(20):  # wait for the first fetch

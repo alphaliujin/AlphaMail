@@ -65,10 +65,18 @@
 - en 与 zh-Hans 各 179 个键，键集合一致；新增搜索、离线、通讯录与通知文案均双语
 - 既有缺口：`DrawerView` 的 `dismiss` 无障碍标签没有对应文案（非本里程碑引入）
 
-### 手动验证
+### 手动验证与端到端验收（GreenMail + idb，2026-12-05）
 
+- 环境：GreenMail 2.1.15 standalone（OpenJDK 27，SMTP 3025 / IMAP 3143，内存存储）、iPhone 18 Pro iOS 27.0 模拟器、idb 1.7.7
 - 构建、安装并启动成功：`artifacts/m8-launch.png`（Welcome 页，无测试账户）
-- 未在模拟器内实际触发新邮件通知：需要可收信的账户与另一端的发信操作；通知投递路径依赖系统，纯逻辑已由 `NewMailTracker` 覆盖
+- 账户注册：Welcome → 手动配置 → `alice@localhost`，收件箱显示种子邮件
+- 搜索（英文）：搜索 `Hello` 只返回主题匹配的邮件
+- 搜索（中文）：搜索 `项目进度报告` 经 `UID SEARCH CHARSET UTF-8` 命中正文含该词的邮件（`artifacts/m8-e2e-search-zh.png`）
+- 离线：停止 GreenMail 后下拉刷新 → 显示 `Offline: showing cached messages` 与 3 封缓存邮件；离线搜索 `Hello` 仍然只返回本地匹配项（`artifacts/m8-e2e-offline.png`）
+- 通知（授权）：打开「新邮件通知」并允许系统权限，发送新邮件后下拉刷新 → 前台横幅「New Mail / Notification test」（`artifacts/m8-e2e-notification.png`）
+- 通知（拒绝）：卸载重装重置授权后选择 Don't Allow → 开关自动回弹并在设置页弹出「Notifications Unavailable」提示（`artifacts/m8-e2e-notification-denied.png`）
+- 验收后重启 GreenMail 并重新投递种子邮件，应用恢复在线
+- 驱动脚本：`.agents/skills/local-imap-sim/scripts/register.py` 已更新到 P2 之后的账户中心流程（provider 列表 → Manual Account Setup）；中文输入通过模拟器剪贴板粘贴完成（`idb ui text` 不支持非 ASCII，且 `simctl pbcopy` 需要 UTF-8 locale）
 
 ## 3. 已知限制
 
@@ -82,7 +90,7 @@
 
 ## 4. 待办
 
-- [ ] 在具备 GreenMail / idb 的环境端到端验收搜索、离线和通知（含通知权限拒绝分支）
+- [x] 在具备 GreenMail / idb 的环境端到端验收搜索、离线和通知（含通知权限拒绝分支）
 - [ ] 评估缓存邮件正文与附件以支持完全离线阅读
 - [ ] S/MIME 作为独立工程立项
 - [ ] 默认语言与分发合规的产品决策
