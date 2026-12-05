@@ -161,6 +161,10 @@
 "provider_nsfocus_local_part_hint" = "请只填写 @ 前面的账号部分。";
 "provider_domain_label" = "邮箱域名";
 "provider_local_part_hint" = "请只填写 @ 前面的账号部分。";
+"account_preferences_title" = "账户设置";
+"provider_retention_label" = "服务器保留邮件";
+"provider_retention_forever" = "永不删除";
+"provider_retention_days" = "保留天数";
 "provider_setup_failed_title" = "添加账户失败";
 "provider_setup_failed" = "无法连接邮件服务器，请检查网络。";
 "provider_setup_failed_auth" = "无法登录收件服务器，请检查收件密码。";

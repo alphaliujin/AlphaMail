@@ -29,7 +29,12 @@ struct GeneralSettingsView: View {
                 Section("accounts_heading") {
                     ForEach(accountManager.allAccounts) { account in
                         HStack {
-                            Text(account.name)
+                            NavigationLink(destination: {
+                                AccountPreferencesView(account)
+                            }) {
+                                Text(account.name)
+                            }
+                            .navigationLinkIndicatorVisibility(.hidden)
                             Spacer()
                             Menu {
                                 Button(action: {

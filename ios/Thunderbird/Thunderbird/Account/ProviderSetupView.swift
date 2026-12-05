@@ -14,6 +14,14 @@ enum NSFOCUSDomain: String, CaseIterable, Identifiable, Hashable {
     var id: String { rawValue }
 }
 
+/// How long POP3 messages stay on the server.
+enum MailRetention: String, CaseIterable, Identifiable {
+    case forever
+    case days
+
+    var id: String { rawValue }
+}
+
 /// Adds an account using a provider preset.
 struct ProviderSetupView: View {
     /// - Parameters:
@@ -36,6 +44,8 @@ struct ProviderSetupView: View {
     @State private var label: String = ""
     @State private var incomingPassword: String = ""
     @State private var outgoingPassword: String = ""
+    @State private var retention: MailRetention = .forever
+    @State private var retentionDays: Int = 30
     @State private var isSaving: Bool = false
     @State private var errorMessage: String?
 
@@ -100,7 +110,8 @@ struct ProviderSetupView: View {
                 label: label,
                 incomingPassword: incomingPasswordToUse,
                 outgoingPassword: outgoingPassword,
-                incomingPort: incomingPort
+                incomingPort: incomingPort,
+                deletePolicy: retention == .forever ? .never : .after(days: retentionDays)
             )
         else {
             return
@@ -211,6 +222,20 @@ struct ProviderSetupView: View {
                         Text(LocalizedStringKey(hintKey))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if isNSFOCUS {
+                Section {
+                    Picker("provider_retention_label", selection: $retention) {
+                        Text("provider_retention_forever").tag(MailRetention.forever)
+                        Text("provider_retention_days").tag(MailRetention.days)
+                    }
+                    .pickerStyle(.segmented)
+                    if retention == .days {
+                        Stepper(value: $retentionDays, in: 1...365) {
+                            Text("\(retentionDays)")
+                        }
                     }
                 }
             }

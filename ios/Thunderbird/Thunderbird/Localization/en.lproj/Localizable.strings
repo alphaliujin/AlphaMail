@@ -178,6 +178,10 @@
 "provider_nsfocus_local_part_hint" = "Enter only the part before @.";
 "provider_domain_label" = "Domain";
 "provider_local_part_hint" = "Enter only the part before @.";
+"account_preferences_title" = "Account Settings";
+"provider_retention_label" = "Keep Messages on Server";
+"provider_retention_forever" = "Forever";
+"provider_retention_days" = "For Days";
 "provider_setup_failed_title" = "Couldn't add the account";
 "provider_setup_failed" = "Couldn't connect to the mail server. Check the network.";
 "provider_setup_failed_auth" = "Couldn't sign in to the incoming server. Check the incoming password.";

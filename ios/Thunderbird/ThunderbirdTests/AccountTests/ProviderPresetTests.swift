@@ -99,4 +99,16 @@ struct ProviderPresetTests {
         #expect(ProviderPreset.chinaMobile.domains == nil)
         #expect(ProviderPreset.aliyun.domains == nil)
     }
+
+    @Test func makeAccount_storesRetentionPolicy() throws {
+        let account: Account = try #require(
+            ProviderPreset.nsfocus.makeAccount(
+                email: "user@nsfocus.com",
+                label: "",
+                outgoingPassword: "secret",
+                deletePolicy: .after(days: 14)
+            )
+        )
+        #expect(account.deletePolicy == .after(days: 14))
+    }
 }
