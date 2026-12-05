@@ -63,6 +63,7 @@ let package: Package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", branch: "main"),
+        .package(url: "https://github.com/apple/swift-collections", "1.4.0"..<"2.0.0"),
         .package(url: "https://github.com/apple/swift-async-dns-resolver", branch: "main"),
         .package(url: "https://github.com/apple/swift-nio", branch: "main"),
         .package(url: "https://github.com/apple/swift-nio-extras", branch: "main"),
@@ -88,7 +89,8 @@ let package: Package = Package(
         .testTarget(
             name: "AccountTests",
             dependencies: [
-                "Account"
+                "Account",
+                .product(name: "OrderedCollections", package: "swift-collections")
             ],
             resources: [
                 .process("Resources")

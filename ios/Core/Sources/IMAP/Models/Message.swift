@@ -10,6 +10,7 @@ public typealias MessageSet = [SequenceNumber: Message]
 
 public struct Message: Sendable {
     public fileprivate(set) var body: Body?
+    public fileprivate(set) var bodyStructure: BodyStructure?
     public fileprivate(set) var emailID: String?
     public fileprivate(set) var envelope: Envelope
     public fileprivate(set) var flags: Set<Flag>
@@ -145,8 +146,8 @@ extension Message {
             case .bodyPart(let section, let data):
                 message.sections[section] = data
                 message.body = try? Body(data)
-            case .bodyStructure:
-                break  // Only decode complete message body
+            case .bodyStructure(let structure, _):
+                message.bodyStructure = structure
             case .emailID(let emailID):
                 message.emailID = emailID
             case .envelope(let envelope):

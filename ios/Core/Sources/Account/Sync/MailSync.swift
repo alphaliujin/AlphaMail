@@ -29,8 +29,8 @@ public actor MailSync {
 
     public let accountID: UUID
 
-    private let store: MailStore
-    private let client: any SyncIMAPClient
+    let store: MailStore
+    let client: any SyncIMAPClient
     private var eventStream: AsyncStream<SyncEvent>?
     private var eventContinuation: AsyncStream<SyncEvent>.Continuation?
 
@@ -65,7 +65,12 @@ public actor MailSync {
                 return
             }
         }
-        emit(.completed)
+        do {
+            try await backfillContent()
+            emit(.completed)
+        } catch {
+            emit(.failed(error.localizedDescription))
+        }
     }
 
     public func syncMailbox(_ mailbox: Mailbox) async throws {

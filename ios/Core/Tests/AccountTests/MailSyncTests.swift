@@ -318,4 +318,8 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     func fetchSections(uid: UID, sections: [SectionSpecifier]) async throws -> [SectionSpecifier: Data] {
         [:]
     }
+
+    func fetchBodyStructure(uid: UID) async throws -> BodyStructure? {
+        nil
+    }
 }

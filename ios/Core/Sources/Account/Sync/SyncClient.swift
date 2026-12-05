@@ -37,6 +37,7 @@ public protocol SyncIMAPClient: Sendable {
     func fetchFlagList() async throws -> [(uid: UID, flags: Set<Flag>)]
     func fetchComplete(uid: UID) async throws -> Data
     func fetchSections(uid: UID, sections: [SectionSpecifier]) async throws -> [SectionSpecifier: Data]
+    func fetchBodyStructure(uid: UID) async throws -> BodyStructure?
 }
 
 /// Adapts ``IMAPClient`` to ``SyncIMAPClient``.
@@ -123,5 +124,10 @@ public final class IMAPClientAdapter: SyncIMAPClient, @unchecked Sendable {
         let attributes: [FetchAttribute] = sections.map { .bodySection(peek: true, $0, nil) }
         let message: IMAP.Message = try await client.fetch(uid: uid, attributes: attributes)
         return message.sections
+    }
+
+    public func fetchBodyStructure(uid: UID) async throws -> BodyStructure? {
+        let message: IMAP.Message = try await client.fetch(uid: uid, attributes: [.bodyStructure(extensions: true)])
+        return message.bodyStructure
     }
 }
