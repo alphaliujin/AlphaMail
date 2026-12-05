@@ -63,4 +63,36 @@ struct AuthorizationTests {
                 )
         )
     }
+
+    @Test func incomingAuthorization_isKeptInMemory_whenSavingDisabled() {
+        let address: String = "user-\(UUID().uuidString)@example.com"
+        var account: Account = Account(address)
+        account.savesIncomingPassword = false
+
+        account.incomingAuthorization = .basic(user: address, password: "incoming-secret")
+
+        #expect(account.incomingAuthorization == .basic(user: address, password: "incoming-secret"))
+    }
+
+    @Test func incomingAuthorization_isNotPersisted_whenSavingDisabled() {
+        let address: String = "user-\(UUID().uuidString)@example.com"
+        var account: Account = Account(address)
+        account.savesIncomingPassword = false
+        account.incomingAuthorization = .basic(user: address, password: "incoming-secret")
+
+        let reloaded: Account = Account(name: address, identities: [EmailAddress(address)])
+        #expect(reloaded.incomingAuthorization.password.isEmpty)
+        account.deleteAuthorization()
+    }
+
+    @Test func incomingAuthorization_clearsMemoryCopy_whenAccountIsDeleted() {
+        let address: String = "user-\(UUID().uuidString)@example.com"
+        var account: Account = Account(address)
+        account.savesIncomingPassword = false
+        account.incomingAuthorization = .basic(user: address, password: "incoming-secret")
+
+        account.deleteAuthorization()
+
+        #expect(account.incomingAuthorization.password.isEmpty)
+    }
 }

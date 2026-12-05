@@ -127,7 +127,8 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         incomingPassword: String = "",
         outgoingPassword: String,
         incomingPort: Int = 995,
-        deletePolicy: DeletePolicy = .never
+        deletePolicy: DeletePolicy = .never,
+        savesIncomingPassword: Bool = true
     ) -> Account? {
         if self == .nsfocus {
             return makeNSFOCUSAccount(
@@ -136,12 +137,14 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
                 incomingPassword: incomingPassword,
                 outgoingPassword: outgoingPassword,
                 incomingPort: incomingPort,
-                deletePolicy: deletePolicy
+                deletePolicy: deletePolicy,
+                savesIncomingPassword: savesIncomingPassword
             )
         }
         let address: EmailAddress = EmailAddress(email)
         var account: Account = Account(address)
         account.deletePolicy = deletePolicy
+        account.savesIncomingPassword = savesIncomingPassword ? nil : false
         account.identities = [EmailAddress(email, label: label)]
         account.name = address.value
         let hosts: ProviderDomain? = domains?.first { address.value.lowercased().hasSuffix($0.domain) }
@@ -161,13 +164,15 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         incomingPassword: String,
         outgoingPassword: String,
         incomingPort: Int,
-        deletePolicy: DeletePolicy
+        deletePolicy: DeletePolicy,
+        savesIncomingPassword: Bool
     ) -> Account {
         let address: EmailAddress = EmailAddress(email)
         let isInternal: Bool = address.value.lowercased().hasSuffix("@intra.nsfocus.com")
         let username: String = isInternal ? address.value : (address.local ?? address.value)
         var account: Account = Account(address)
         account.deletePolicy = deletePolicy
+        account.savesIncomingPassword = savesIncomingPassword ? nil : false
         account.identities = [EmailAddress(email, label: label)]
         account.name = NSLocalizedString(
             isInternal ? "provider_nsfocus_internal_account" : "provider_nsfocus_external_account",

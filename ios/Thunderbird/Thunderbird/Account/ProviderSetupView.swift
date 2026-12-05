@@ -46,6 +46,7 @@ struct ProviderSetupView: View {
     @State private var outgoingPassword: String = ""
     @State private var retention: MailRetention = .forever
     @State private var retentionDays: Int = 30
+    @State private var saveIncomingPassword: Bool = true
     @State private var isSaving: Bool = false
     @State private var errorMessage: String?
 
@@ -111,7 +112,8 @@ struct ProviderSetupView: View {
                 incomingPassword: incomingPasswordToUse,
                 outgoingPassword: outgoingPassword,
                 incomingPort: incomingPort,
-                deletePolicy: retention == .forever ? .never : .after(days: retentionDays)
+                deletePolicy: retention == .forever ? .never : .after(days: retentionDays),
+                savesIncomingPassword: saveIncomingPassword
             )
         else {
             return
@@ -206,6 +208,7 @@ struct ProviderSetupView: View {
                         .formInput("provider_outgoing_password_label", isRequired: true)
                     PasswordField("provider_incoming_password_label", text: $incomingPassword)
                         .formInput("provider_incoming_password_label")
+                    Toggle("save_incoming_password_label", isOn: $saveIncomingPassword)
                     Text("provider_nsfocus_external_hint")
                         .font(.caption)
                         .foregroundStyle(.secondary)

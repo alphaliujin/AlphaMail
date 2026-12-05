@@ -22,6 +22,8 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var identities: [EmailAddress]
     public var servers: [Server]
     public var avatarColor: String
+    /// Whether the incoming password is written to the keychain. Missing means `true`, so older saved accounts keep working.
+    public var savesIncomingPassword: Bool?
     public var autoconfigured: Source?
 
     /// The incoming server used by the account, preferring JMAP and falling back to IMAP, then POP3.
@@ -89,6 +91,7 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
         URLCredentialStorage.shared.deleteAuthorization(for: user)
         URLCredentialStorage.shared.deleteAuthorization(for: "incoming:\(user)")
         URLCredentialStorage.shared.deleteAuthorization(for: "outgoing:\(user)")
+        Self.clearIncomingPasswordCache(for: id)
     }
 
     /// The email protocol used by the account, preferring JMAP, then IMAP, then POP3.
