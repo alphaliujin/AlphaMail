@@ -6,6 +6,8 @@
 	<string></string>
 	<key>AlphaMailMicrosoftClientID</key>
 	<string></string>
+	<key>NSContactsUsageDescription</key>
+	<string>AlphaMail uses your contacts to suggest email addresses while composing.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
