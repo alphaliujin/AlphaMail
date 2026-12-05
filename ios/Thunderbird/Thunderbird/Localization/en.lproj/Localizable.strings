@@ -198,3 +198,8 @@
 "provider_setup_failed_title" = "Couldn't add the account";
 "provider_setup_failed" = "Couldn't connect to the mail server. Check the network.";
 "provider_setup_failed_auth" = "Couldn't sign in to the incoming server. Check the incoming password.";
+"new_mail_notifications_label" = "New Mail Notifications";
+"notification_permission_denied_title" = "Notifications Unavailable";
+"notification_permission_denied_message" = "Allow notifications for AlphaMail in Settings to get new mail alerts.";
+"notification_new_mail_title" = "New Mail";
+"notification_new_mail_body" = "You have new messages.";

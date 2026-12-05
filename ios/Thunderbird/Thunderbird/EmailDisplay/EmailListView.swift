@@ -70,6 +70,7 @@ struct EmailListView: View {
     ///
     /// Does nothing if there are no accounts. On success the list is cached for offline viewing. If loading fails, the
     /// cached list is shown and the list is marked offline; without a cache the current list is kept for the alert.
+    @MainActor
     private func refresh() async {
         unifiedMailboxManager.update(accounts: accountManager.allAccounts)
         selection.initial(accounts: accountManager.allAccounts)
@@ -85,6 +86,7 @@ struct EmailListView: View {
             let loaded: [Email] = try await account.emails(inMailbox: mailbox)
             emails = loaded
             isOffline = false
+            NewMailNotifier.shared.observe(loaded, account: account, mailbox: mailbox)
             try? await account.mailboxCache.save(loaded, mailbox: mailbox)
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report

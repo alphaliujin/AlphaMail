@@ -181,3 +181,8 @@
 "provider_setup_failed_title" = "添加账户失败";
 "provider_setup_failed" = "无法连接邮件服务器，请检查网络。";
 "provider_setup_failed_auth" = "无法登录收件服务器，请检查收件密码。";
+"new_mail_notifications_label" = "新邮件通知";
+"notification_permission_denied_title" = "无法使用通知";
+"notification_permission_denied_message" = "请在系统设置中允许 AlphaMail 发送通知，以接收新邮件提醒。";
+"notification_new_mail_title" = "新邮件";
+"notification_new_mail_body" = "您有新邮件。";

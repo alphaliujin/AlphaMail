@@ -4,11 +4,13 @@
 
 import Account
 import SwiftUI
+import UserNotifications
 
 @main
 struct App: SwiftUI.App {
     init() {
         OAuth2.configurations = OAuth2.Configuration.allCases
+        UNUserNotificationCenter.current().delegate = NewMailNotifier.shared
     }
 
     @State private var accountManager: AccountManager = AccountManager()
