@@ -68,7 +68,7 @@ public final class AccountManager {
         return false
     }
 
-    /// Deletes the specified account, removing associated authorizations and updating persistent storage.
+    /// Deletes the specified account, removing its authorizations, local data, and persistent storage.
     ///
     /// Errors encountered during deletion are recorded in the `error` property.
     ///
@@ -77,6 +77,12 @@ public final class AccountManager {
         error = nil
         do {
             account.deleteAuthorization()
+            Account.closePooledClient(for: account.id)
+            Account.evictCachedStores(for: account.id)
+            let directory: URL = account.localDataDirectory
+            if FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) {
+                try FileManager.default.removeItem(at: directory)
+            }
             let updatedAccounts = allAccounts.filter { $0.id != account.id }
             try FileManager.default.write(updatedAccounts, to: .accounts)
             allAccounts = updatedAccounts

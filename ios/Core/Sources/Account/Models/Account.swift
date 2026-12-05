@@ -389,6 +389,17 @@ extension Account {
         return client
     }
 
+    /// Close and remove the account's pooled client, if it has one.
+    static func closePooledClient(for id: UUID) {
+        if let client: IMAPClient = Self.clients[id] as? IMAPClient {
+            try? client.disconnect()
+        }
+        if let client: POP3Client = Self.clients[id] as? POP3Client {
+            client.disconnect()
+        }
+        Self.clients[id] = nil
+    }
+
     // Share existing IMAP, JMAP and POP3 clients associated with account
     nonisolated(unsafe) private static var clients: [UUID: Any] = [:]
 }
@@ -1149,6 +1160,24 @@ extension Account {
     }
 
     private static let mailStores: Mutex<[UUID: MailStore]> = Mutex([:])
+}
+
+/// Extends `Account` with the location and cleanup of its on-device data.
+extension Account {
+    /// The directory holding the account's synced mail, cached message lists and local messages.
+    var localDataDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AlphaMail", isDirectory: true)
+            .appendingPathComponent("Accounts", isDirectory: true)
+            .appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    /// Evict the account's cached local stores, releasing open files before its directory is removed.
+    static func evictCachedStores(for id: UUID) {
+        Self.mailStores.withLock { $0[id] = nil }
+        Self.mailboxCaches.withLock { $0[id] = nil }
+        Self.localStores.withLock { $0[id] = nil }
+    }
 }
 
 /// Private extension providing DNS-based checks for fastmail domains.

@@ -194,6 +194,11 @@
 "provider_retention_days" = "For Days";
 "save_incoming_password_label" = "Save Incoming Password";
 "account_signature_label" = "Signature";
+"offline_mail_heading" = "Offline Mail";
+"offline_storage_usage" = "Storage Used: %1$@";
+"clear_offline_data_button" = "Clear Offline Data";
+"clear_offline_data_confirm_title" = "Clear Offline Data?";
+"clear_offline_data_confirm_message" = "Downloaded messages and attachments will be removed from this device. Your mail stays on the server and downloads again on the next sync.";
 "bold_button" = "Bold";
 "italic_button" = "Italic";
 "underline_button" = "Underline";

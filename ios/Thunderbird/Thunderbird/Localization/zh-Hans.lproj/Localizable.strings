@@ -177,6 +177,11 @@
 "provider_retention_days" = "保留天数";
 "save_incoming_password_label" = "保存收件密码";
 "account_signature_label" = "签名";
+"offline_mail_heading" = "离线邮件";
+"offline_storage_usage" = "已用空间：%1$@";
+"clear_offline_data_button" = "清除离线数据";
+"clear_offline_data_confirm_title" = "清除离线数据？";
+"clear_offline_data_confirm_message" = "已下载的邮件和附件将从此设备删除。邮件仍保留在服务器上，下次同步时会重新下载。";
 "bold_button" = "加粗";
 "italic_button" = "斜体";
 "underline_button" = "下划线";
