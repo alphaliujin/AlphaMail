@@ -7,7 +7,7 @@ import IMAP
 import MIME
 
 private enum BackfillError: Error {
-    case noDecodedContent
+    case missingSection(SectionSpecifier)
 }
 
 extension MailSync {
@@ -94,7 +94,11 @@ extension MailSync {
                     structure: structure
                 )
                 try await store.saveBody(html: body.html, text: body.text, for: email)
-                try await store.indexBody(subject: email.subject, text: body.text, for: entry.key)
+                try await store.indexBody(
+                    subject: email.subject,
+                    text: Self.indexedText(text: body.text, html: body.html),
+                    for: entry.key
+                )
                 return
             }
         }
@@ -108,7 +112,11 @@ extension MailSync {
         let data: Data = try await client.fetchComplete(uid: uid)
         try await store.saveRawMessage(data, for: email)
         let parsed: Email? = Email(rawMessage: data, uid: String(uid.rawValue), mailboxName: mailboxName)
-        try await store.indexBody(subject: parsed?.subject ?? email.subject, text: parsed?.body?.text, for: key)
+        try await store.indexBody(
+            subject: parsed?.subject ?? email.subject,
+            text: Self.indexedText(text: parsed?.body?.text, html: parsed?.body?.html(.none)),
+            for: key
+        )
     }
 
     /// Select the email's mailbox for a fetch, returning `false` when its UIDVALIDITY no longer matches.
@@ -127,23 +135,26 @@ extension MailSync {
     ) throws -> (html: String?, text: String?) {
         var html: String = ""
         var text: String = ""
-        var decodedAny: Bool = false
         for section in sections {
             guard let data: Data = parts[section], let leaf: BodyStructure = structure.find(section.part) else {
-                continue
+                throw BackfillError.missingSection(section)
             }
             let string: String = try Self.decode(data, leaf: leaf)
-            decodedAny = true
             if String(leaf.mediaType.sub) == "html" {
                 html += string
             } else {
                 text += string
             }
         }
-        guard decodedAny else {
-            throw BackfillError.noDecodedContent
-        }
         return (html.isEmpty ? nil : html, text.isEmpty ? nil : text)
+    }
+
+    /// The text to index for full-text search: the plain text body, or the HTML body with its tags stripped.
+    private static func indexedText(text: String?, html: String?) -> String? {
+        guard let text, !text.isEmpty else {
+            return html?.htmlTagsStripped().htmlEntitiesDecoded()
+        }
+        return text
     }
 
     private static func decode(_ data: Data, leaf: BodyStructure) throws -> String {

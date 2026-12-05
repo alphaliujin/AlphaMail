@@ -4,7 +4,6 @@
 
 @testable import Account
 import Foundation
-import OrderedCollections
 import Testing
 
 struct MailContentBackfillTests {
@@ -338,22 +337,86 @@ struct MailContentBackfillTests {
         #expect(try await store.contentState(for: email) == .metadata)
     }
 
+    @Test func backfill_missingSection_keepsKeyQueuedForRetry() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<partial@example.com>"],
+            subject: "Partial",
+            uid: UID(11),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: nil, uidNext: nil, highestModSeq: nil)
+        )
+        client.structures[UID(11)] = .multipart(
+            BodyStructure.Multipart(
+                parts: [
+                    Self.textPart("plain", encoding: "7BIT"),
+                    Self.textPart("html", encoding: "7BIT")
+                ],
+                mediaSubtype: "alternative",
+                extension: nil
+            )
+        )
+        // The server omits part 2, so the fetch is incomplete.
+        client.sections[UID(11)] = [SectionSpecifier(part: [1]): Data("only the plain part".utf8)]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        try await sync.backfillContent()
+
+        #expect(client.sectionRequests.count == 1)
+        #expect(try await store.contentState(for: email) == .metadata)
+        #expect(try await store.emailContent(for: email) == nil)
+        #expect(try await store.search("only the plain part", in: inbox).isEmpty)
+    }
+
+    @Test func backfill_htmlOnlyBody_indexesStrippedText() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<html-only@example.com>"],
+            subject: "HTML only",
+            uid: UID(12),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: nil, uidNext: nil, highestModSeq: nil)
+        )
+        client.structures[UID(12)] = Self.textPart("html", encoding: "7BIT")
+        client.sections[UID(12)] = [SectionSpecifier.text: Data("<p>distinct html phrase</p>".utf8)]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        try await sync.backfillContent()
+
+        #expect(try await store.contentState(for: email) == .body)
+        #expect(try await store.search("distinct html phrase", in: inbox).map(\.uid) == [UID(12)])
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }
 
     private static func fields(_ encoding: String, charset: String? = nil) -> BodyStructure.Fields {
-        var parameters: OrderedDictionary<String, String> = OrderedDictionary()
-        if let charset {
-            parameters["charset"] = charset
-        }
-        return BodyStructure.Fields(
-            parameters: parameters,
+        var fields: BodyStructure.Fields = BodyStructure.Fields(
+            parameters: [:],
             id: nil,
             contentDescription: nil,
             encoding: BodyStructure.Encoding(encoding),
             octetCount: 0
         )
+        if let charset {
+            fields.parameters["charset"] = charset
+        }
+        return fields
     }
 
     private static func textPart(_ subtype: String, encoding: String, charset: String? = nil) -> BodyStructure {
