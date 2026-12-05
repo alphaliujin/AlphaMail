@@ -371,6 +371,24 @@ extension Account {
         }
     }
 
+    /// Create and connect a new POP3 client for the account.
+    ///
+    /// The client is not added to the shared pool: whoever calls this owns the connection, so a sync's commands never
+    /// interleave with the UI's on the account's pooled client.
+    ///
+    /// - Throws: An error if the account has no incoming server, the server is not POP3, or connecting or signing in
+    ///   fails.
+    /// - Returns: A connected and authenticated `POP3Client`.
+    public func makePOP3Client() async throws -> POP3Client {
+        guard let incomingServer else {
+            throw POP3Error.notConnected
+        }
+        let client: POP3Client = POP3Client(try POP3.Server(incomingServer, authorization: incomingAuthorization))
+        try await client.connect()
+        try await client.authenticate()
+        return client
+    }
+
     // Share existing IMAP, JMAP and POP3 clients associated with account
     nonisolated(unsafe) private static var clients: [UUID: Any] = [:]
 }

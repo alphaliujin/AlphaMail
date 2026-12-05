@@ -14,18 +14,17 @@ import SwiftUI
 /// which changes the selection. `ContentView` presents this view once an account exists.
 ///
 /// - Important: An empty or failed fetch shows an empty list with a placeholder. The [empty state]
-///   (`mailbox_empty`) also shows while the first load is in flight.
+///   (`mailbox_empty`) also shows while the first load is in flight. `MailboxSyncModel` shows cached mail while it
+///   syncs, with a progress banner and a retry banner when syncing fails.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
     @Environment(\.scenePhase) private var scenePhase
     let selection: MailboxSelection
-    @State private var emails: [Email] = []
+    @State private var model: MailboxSyncModel = MailboxSyncModel()
     @State private var searchText: String = ""
     @State private var searchResults: [Email]?
-    @State private var isOffline: Bool = false
     @State private var error: Error?
-    @State private var isRefreshing: Bool = false
     @State private var path: NavigationPath = NavigationPath()
     @State private var selections: Set<UUID> = []
     @State private var showDrawer: Bool = false
@@ -40,6 +39,11 @@ struct EmailListView: View {
             return account
         }
         return accountManager.allAccounts.first
+    }
+
+    /// Whether the list shows cached mail because its last sync failed.
+    private var isOffline: Bool {
+        model.syncError != nil && !model.emails.isEmpty
     }
 
     private var availability: EmailActionAvailability {
@@ -63,13 +67,13 @@ struct EmailListView: View {
 
     /// The emails the list shows: search results when searching, otherwise the loaded mailbox.
     private var displayedEmails: [Email] {
-        searchResults ?? emails
+        searchResults ?? model.emails
     }
 
-    /// Load the selected mailbox's emails into the list.
+    /// Load the selected mailbox into the list, showing the local store's copy before syncing it.
     ///
-    /// Does nothing if there are no accounts. On success the list is cached for offline viewing. If loading fails, the
-    /// cached list is shown and the list is marked offline; without a cache the current list is kept for the alert.
+    /// Does nothing if there are no accounts. Cached mail is shown first; a sync then updates the list and reports
+    /// progress and failures through the model.
     @MainActor
     private func refresh() async {
         unifiedMailboxManager.update(accounts: accountManager.allAccounts)
@@ -80,25 +84,7 @@ struct EmailListView: View {
             return
         }
         let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
-        isRefreshing = true
-        defer { isRefreshing = false }
-        do {
-            let loaded: [Email] = try await account.emails(inMailbox: mailbox)
-            emails = loaded
-            isOffline = false
-            NewMailNotifier.shared.observe(loaded, account: account, mailbox: mailbox)
-            try? await account.mailboxCache.save(loaded, mailbox: mailbox)
-        } catch is CancellationError {
-            // The view went away or the refresh was abandoned: nothing to report
-        } catch {
-            let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
-            guard cached.isEmpty else {
-                emails = cached
-                isOffline = true
-                return
-            }
-            self.error = AccountError(error) ?? error
-        }
+        await model.load(mailbox: mailbox, account: account)
     }
 
     /// Search the selected mailbox, falling back to the loaded list when the server can't search.
@@ -116,7 +102,7 @@ struct EmailListView: View {
             searchResults = try await account.search(query, in: mailbox)
         } catch is CancellationError {
         } catch {
-            searchResults = emails.filter { $0.matches(query) }
+            searchResults = model.emails.filter { $0.matches(query) }
         }
     }
 
@@ -138,7 +124,7 @@ struct EmailListView: View {
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityHidden(showDrawer)
                     .swipeActions(edge: .trailing) {
-                        if !isOffline {
+                        if model.syncError == nil {
                             if availability.canDelete {
                                 Button(role: .destructive) {
                                     Task { await perform { try await $0.delete(email) } }
@@ -194,13 +180,39 @@ struct EmailListView: View {
                         }
                     }
                 }
-                .safeAreaInset(edge: .top) {
-                    if isOffline {
-                        Text("offline_cached_mail_banner")
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        if let progress: (synced: Int, total: Int) = model.progress {
+                            Text(
+                                String(
+                                    format: NSLocalizedString("sync_progress", comment: ""),
+                                    Int64(progress.synced),
+                                    Int64(progress.total)
+                                )
+                            )
                             .font(.footnote)
                             .padding(6)
                             .frame(maxWidth: .infinity)
-                            .background(.yellow.opacity(0.2))
+                            .background(.blue.opacity(0.1))
+                        }
+                        if model.syncError != nil {
+                            Button {
+                                Task { await refresh() }
+                            } label: {
+                                Label("sync_failed_retry", systemImage: "arrow.clockwise")
+                                    .font(.footnote)
+                                    .padding(6)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .background(.red.opacity(0.1))
+                        }
+                        if isOffline {
+                            Text("offline_cached_mail_banner")
+                                .font(.footnote)
+                                .padding(6)
+                                .frame(maxWidth: .infinity)
+                                .background(.yellow.opacity(0.2))
+                        }
                     }
                 }
                 .searchable(text: $searchText, prompt: Text("search_prompt"))
@@ -241,7 +253,6 @@ struct EmailListView: View {
             .task(id: selection.mailbox?.id) {
                 searchText = ""
                 searchResults = nil
-                isOffline = false
                 await refresh()
             }
             .task(id: searchText) {

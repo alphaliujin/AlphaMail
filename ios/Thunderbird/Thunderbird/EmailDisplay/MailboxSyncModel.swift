@@ -1,0 +1,277 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import Account
+import Foundation
+import Observation
+import POP3
+
+/// A sync failure whose message comes from a ``SyncEvent/failed(_:)`` event.
+private struct MailboxSyncFailure: LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
+/// Loads one mailbox's list from the local store, syncs it, and reloads what the sync wrote.
+///
+/// The list shows the store's messages first, so cached mail is visible before the server answers. A successful sync
+/// of an inbox then hands the store's inbox list to `NewMailNotifier` once: its tracker baseline keeps the first sync
+/// silent and only later arrivals notify. Sync progress is published at most a few times per second.
+@MainActor
+@Observable
+final class MailboxSyncModel {
+    private(set) var emails: [Email] = []
+    private(set) var progress: (synced: Int, total: Int)?
+    private(set) var syncError: Error?
+
+    typealias StoreProvider = (Account) throws -> MailStore
+    typealias NotifyHandler = @MainActor (_ emails: [Email], _ account: Account, _ mailbox: Mailbox) -> Void
+    typealias SyncFactory = @MainActor (_ account: Account, _ store: MailStore) async throws -> MailSync
+
+    private struct Current {
+        let account: Account
+        let mailbox: Mailbox
+    }
+
+    private struct Waiter {
+        let id: UUID
+        let generation: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private enum Limit {
+        static let progressInterval: Duration = .milliseconds(300)
+    }
+
+    private let storeProvider: StoreProvider
+    private let notify: NotifyHandler
+    private let syncFactory: SyncFactory
+
+    private var current: Current?
+    private var syncs: [UUID: MailSync] = [:]
+    private var consumers: [UUID: Task<Void, Never>] = [:]
+    private var completions: [UUID: Int] = [:]
+    private var waiters: [UUID: [Waiter]] = [:]
+    private var brokenAccounts: Set<UUID> = []
+    private var lastProgressUpdate: ContinuousClock.Instant?
+
+    init(
+        store: @escaping StoreProvider = { try $0.mailStore },
+        notify: @escaping NotifyHandler = { emails, account, mailbox in
+            NewMailNotifier.shared.observe(emails, account: account, mailbox: mailbox)
+        },
+        syncFactory: @escaping SyncFactory = MailboxSyncModel.makeSync
+    ) {
+        self.storeProvider = store
+        self.notify = notify
+        self.syncFactory = syncFactory
+    }
+
+    /// Show the mailbox's cached list, then sync it, then reload the list the sync produced.
+    ///
+    /// A local store failure falls back to the network list path. A sync failure keeps the cached list visible and
+    /// exposes the error so the UI can offer a retry.
+    func load(mailbox: Mailbox, account: Account) async {
+        current = Current(account: account, mailbox: mailbox)
+        syncError = nil
+        progress = nil
+        lastProgressUpdate = nil
+
+        guard account.emailProtocol != .jmap else {
+            await loadFromNetwork(mailbox: mailbox, account: account)
+            return
+        }
+
+        let store: MailStore
+        do {
+            store = try storeProvider(account)
+            emails = try await store.messages(in: mailbox)
+        } catch {
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+            await loadFromNetwork(mailbox: mailbox, account: account)
+            return
+        }
+        guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else {
+            return
+        }
+
+        let generation: Int = completions[account.id, default: 0]
+        do {
+            let sync: MailSync = try await sync(for: account, store: store)
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+            switch account.emailProtocol {
+            case .imap:
+                await sync.sync(mailboxes: [mailbox])
+            case .pop3:
+                try await sync.syncPOP3()
+            case .jmap:
+                return
+            }
+            await waitForCompletion(accountID: account.id, after: generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            syncError = error
+            brokenAccounts.insert(account.id)
+            return
+        }
+        guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+        if let reloaded: [Email] = try? await store.messages(in: mailbox) {
+            emails = reloaded
+        }
+    }
+
+    private func isCurrent(account: Account, mailbox: Mailbox) -> Bool {
+        current?.account.id == account.id && current?.mailbox.id == mailbox.id
+    }
+
+    /// The pre-store path: load the list from the server, falling back to the mailbox cache when that fails.
+    private func loadFromNetwork(mailbox: Mailbox, account: Account) async {
+        do {
+            let loaded: [Email] = try await account.emails(inMailbox: mailbox)
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+            emails = loaded
+        } catch is CancellationError {
+        } catch {
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+            let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
+            if !cached.isEmpty {
+                emails = cached
+            }
+            syncError = AccountError(error) ?? error
+        }
+    }
+
+    /// This account's sync engine, made on first use and kept so later loads reuse its dedicated connection.
+    private func sync(for account: Account, store: MailStore) async throws -> MailSync {
+        if brokenAccounts.remove(account.id) != nil {
+            discardSync(for: account.id)
+        }
+        if let sync: MailSync = syncs[account.id] {
+            return sync
+        }
+        let sync: MailSync = try await syncFactory(account, store)
+        let events: AsyncStream<SyncEvent> = await sync.events()
+        syncs[account.id] = sync
+        consumers[account.id] = Task { @MainActor [weak self] in
+            await self?.consume(events, accountID: account.id)
+        }
+        return sync
+    }
+
+    private func discardSync(for accountID: UUID) {
+        consumers.removeValue(forKey: accountID)?.cancel()
+        syncs.removeValue(forKey: accountID)
+        for waiter in waiters.removeValue(forKey: accountID) ?? [] {
+            waiter.continuation.resume()
+        }
+    }
+
+    private func consume(_ events: AsyncStream<SyncEvent>, accountID: UUID) async {
+        for await event in events {
+            switch event {
+            case .progress(let synced, let total):
+                guard current?.account.id == accountID else { continue }
+                publishProgress(synced: synced, total: total)
+            case .mailboxStarted, .mailboxFinished:
+                break
+            case .completed:
+                progress = nil
+                brokenAccounts.remove(accountID)
+                await finish(accountID: accountID, error: nil)
+                complete(accountID: accountID)
+            case .failed(let message):
+                progress = nil
+                brokenAccounts.insert(accountID)
+                await finish(accountID: accountID, error: MailboxSyncFailure(message: message))
+                complete(accountID: accountID)
+            }
+        }
+    }
+
+    private func publishProgress(synced: Int, total: Int) {
+        let now: ContinuousClock.Instant = ContinuousClock.now
+        if synced < total, let lastProgressUpdate, now - lastProgressUpdate < Limit.progressInterval {
+            return
+        }
+        lastProgressUpdate = now
+        progress = (synced, total)
+    }
+
+    /// Apply a finished run: clear or set the error, notify about new inbox mail, and show what the run stored.
+    private func finish(accountID: UUID, error: Error?) async {
+        guard let current, current.account.id == accountID else { return }
+        syncError = error
+        guard let store: MailStore = try? storeProvider(current.account) else { return }
+        if error == nil, current.mailbox.role == .inbox,
+            let inbox: [Email] = try? await store.messages(in: current.mailbox)
+        {
+            notify(inbox, current.account, current.mailbox)
+        }
+        if let reloaded: [Email] = try? await store.messages(in: current.mailbox) {
+            emails = reloaded
+        }
+    }
+
+    private func complete(accountID: UUID) {
+        completions[accountID, default: 0] += 1
+        let count: Int = completions[accountID, default: 0]
+        var remaining: [Waiter] = []
+        for waiter in waiters.removeValue(forKey: accountID) ?? [] {
+            if waiter.generation < count {
+                waiter.continuation.resume()
+            } else {
+                remaining.append(waiter)
+            }
+        }
+        if !remaining.isEmpty {
+            waiters[accountID] = remaining
+        }
+    }
+
+    /// Wait for the next terminal event after `generation`, returning early when the load is cancelled.
+    private func waitForCompletion(accountID: UUID, after generation: Int) async {
+        let id: UUID = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if completions[accountID, default: 0] > generation {
+                    continuation.resume()
+                } else {
+                    waiters[accountID, default: []].append(
+                        Waiter(id: id, generation: generation, continuation: continuation)
+                    )
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelWaiter(accountID: accountID, id: id)
+            }
+        }
+    }
+
+    private func cancelWaiter(accountID: UUID, id: UUID) {
+        guard var accountWaiters: [Waiter] = waiters[accountID],
+            let index: Int = accountWaiters.firstIndex(where: { $0.id == id })
+        else {
+            return
+        }
+        let waiter: Waiter = accountWaiters.remove(at: index)
+        waiter.continuation.resume()
+        waiters[accountID] = accountWaiters.isEmpty ? nil : accountWaiters
+    }
+
+    private static func makeSync(for account: Account, store: MailStore) async throws -> MailSync {
+        switch account.emailProtocol {
+        case .imap:
+            let client: IMAPClient = try await account.makeIMAPClient()
+            return MailSync(accountID: account.id, store: store, client: IMAPClientAdapter(client))
+        case .pop3:
+            let client: POP3Client = try await account.makePOP3Client()
+            return MailSync(accountID: account.id, store: store, pop3Client: POP3ClientAdapter(client))
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        }
+    }
+}

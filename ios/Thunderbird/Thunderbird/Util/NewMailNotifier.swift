@@ -7,7 +7,7 @@ import UserNotifications
 
 /// Posts a local notification when the inbox gains messages while the app is open.
 ///
-/// `EmailListView` calls ``observe(_:account:mailbox:)`` after every successful inbox refresh. The first observation
+/// `MailboxSyncModel` calls ``observe(_:account:mailbox:)`` after every successful inbox sync. The first observation
 /// only records a baseline, so launching or switching into the inbox doesn't notify about existing mail. Delivery is
 /// gated by the `new_mail_notifications_enabled` setting, but the baseline advances even when notifications are off.
 @MainActor

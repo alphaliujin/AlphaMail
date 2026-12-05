@@ -78,6 +78,8 @@
 "search_prompt" = "Search Mail";
 "search_no_results" = "No Results";
 "offline_cached_mail_banner" = "Offline: showing cached messages";
+"sync_progress" = "Syncing %1$lld of %2$lld";
+"sync_failed_retry" = "Sync failed. Tap to retry";
 "attachments_header" = "Attachments";
 "save_draft_button" = "Save Draft";
 "compose_draft_saved_title" = "Draft saved";
