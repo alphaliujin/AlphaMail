@@ -17,6 +17,7 @@ public struct Message: Sendable {
     public fileprivate(set) var gmailMessageID: UInt64?
     public fileprivate(set) var gmailThreadID: UInt64?
     public fileprivate(set) var internalDate: Date?
+    public fileprivate(set) var sections: [SectionSpecifier: Data] = [:]
     public fileprivate(set) var threadID: String?
     public fileprivate(set) var uid: UID?
 
@@ -141,7 +142,8 @@ extension Message {
         var message: Self = self
         for component in components {
             switch component {
-            case .bodyPart(_, let data):
+            case .bodyPart(let section, let data):
+                message.sections[section] = data
                 message.body = try? Body(data)
             case .bodyStructure:
                 break  // Only decode complete message body

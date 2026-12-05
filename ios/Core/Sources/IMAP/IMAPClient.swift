@@ -223,15 +223,18 @@ public class IMAPClient {
     }
 
     /// Fetch a set of messages by mailbox ``SequenceNumber``; fetches all headers and omits message body by default.
-    public func fetch(_ set: SequenceSet = .all, attributes: [FetchAttribute] = .header) async throws -> MessageSet {
+    ///
+    /// `changedSince` limits the fetch to messages modified since that modification sequence.
+    public func fetch(_ set: SequenceSet = .all, attributes: [FetchAttribute] = .header, changedSince: UInt64? = nil) async throws -> MessageSet {
         logger?.info("Fetching messages by mailbox sequence number…")
-        return try await execute(command: FetchCommand(set, attributes: attributes.filtered(capabilities)))
+        let modifiers: [FetchModifier] = Self.fetchModifiers(changedSince)
+        return try await execute(command: FetchCommand(set, attributes: attributes.filtered(capabilities), modifiers: modifiers))
     }
 
     /// Fetch a specific message by ``SequenceNumber``; fetches complete message by default.
-    public func fetch(_ number: SequenceNumber, attributes: [FetchAttribute] = .complete) async throws -> Message {
+    public func fetch(_ number: SequenceNumber, attributes: [FetchAttribute] = .complete, changedSince: UInt64? = nil) async throws -> Message {
         logger?.info("Fetching message \(number)…")
-        let messages: MessageSet = try await fetch(SequenceSet(number), attributes: attributes)
+        let messages: MessageSet = try await fetch(SequenceSet(number), attributes: attributes, changedSince: changedSince)
         guard let message: Message = messages.first?.value else {
             throw IMAPError.commandFailed("Message \(number) not found")
         }
@@ -239,25 +242,37 @@ public class IMAPClient {
     }
 
     /// Fetch a set of messages by ``UID``; fetches all headers and omits message body by default.
-    public func fetch(uid set: UIDSet, attributes: [FetchAttribute] = .header) async throws -> MessageSet {
+    ///
+    /// `changedSince` limits the fetch to messages modified since that modification sequence.
+    public func fetch(uid set: UIDSet, attributes: [FetchAttribute] = .header, changedSince: UInt64? = nil) async throws -> MessageSet {
         logger?.info("Fetching messages by UID…")
-        return try await execute(command: UIDFetchCommand(set, attributes: attributes.filtered(capabilities)))
+        let modifiers: [FetchModifier] = Self.fetchModifiers(changedSince)
+        return try await execute(command: UIDFetchCommand(set, attributes: attributes.filtered(capabilities), modifiers: modifiers))
     }
 
     /// Fetch a specific message by ``UID``; fetches complete message by default.
-    public func fetch(uid: UID, attributes: [FetchAttribute] = .complete) async throws -> Message {
+    public func fetch(uid: UID, attributes: [FetchAttribute] = .complete, changedSince: UInt64? = nil) async throws -> Message {
         logger?.info("Fetching message UID \(uid)…")
-        let messages: MessageSet = try await fetch(uid: UIDSet(uid), attributes: attributes)
+        let messages: MessageSet = try await fetch(uid: UIDSet(uid), attributes: attributes, changedSince: changedSince)
         guard let message: Message = messages.first?.value else {
             throw IMAPError.commandFailed("Message UID \(uid) not found")
         }
         return message
     }
 
+    private static func fetchModifiers(_ changedSince: UInt64?) -> [FetchModifier] {
+        changedSince.map { [.changedSince(ChangedSinceModifier(modificationSequence: ModificationSequenceValue($0)))] } ?? []
+    }
+
     /// Search the selected mailbox and return the matching UIDs.
     public func search(_ key: SearchKey, charset: CharacterSetName? = nil) async throws -> [UID] {
         logger?.info("Searching the selected mailbox…")
         return try await execute(command: UIDSearchCommand(key: key, charset: charset))
+    }
+
+    /// Search the selected mailbox for the UIDs of all its messages.
+    public func searchAll() async throws -> [UID] {
+        return try await search(.all)
     }
 
     /// Search the selected mailbox for text in any header or the body.

@@ -9,10 +9,12 @@ import NIOIMAP
 struct UIDFetchCommand: IMAPCommand {
     let identifiers: UIDSetNonEmpty
     let attributes: [FetchAttribute]
+    let modifiers: [FetchModifier]
 
-    init(_ identifiers: UIDSetNonEmpty, attributes: [FetchAttribute]) {
+    init(_ identifiers: UIDSetNonEmpty, attributes: [FetchAttribute], modifiers: [FetchModifier] = []) {
         self.identifiers = identifiers
         self.attributes = attributes
+        self.modifiers = modifiers
     }
 
     // MARK: IMAPCommand
@@ -22,6 +24,6 @@ struct UIDFetchCommand: IMAPCommand {
     var name: String { "fetch" }
 
     func tagged(_ tag: String) -> NIOIMAPCore.TaggedCommand {
-        TaggedCommand(tag: Command.Tag(stringLiteral: tag), command: .uidFetch(.set(identifiers), attributes, []))
+        TaggedCommand(tag: Command.Tag(stringLiteral: tag), command: .uidFetch(.set(identifiers), attributes, modifiers))
     }
 }
