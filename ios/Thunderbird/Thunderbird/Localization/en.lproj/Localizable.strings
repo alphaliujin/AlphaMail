@@ -81,6 +81,7 @@
 "sync_progress" = "Syncing %1$lld of %2$lld";
 "sync_failed_retry" = "Sync failed. Tap to retry";
 "attachments_header" = "Attachments";
+"attachment_needs_network" = "Attachment needs a network connection";
 "save_draft_button" = "Save Draft";
 "compose_draft_saved_title" = "Draft saved";
 "compose_leave_title" = "Save this message as a draft before leaving?";

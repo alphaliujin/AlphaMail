@@ -34,6 +34,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
     public let mailboxName: String?  // IMAP mailbox the email was fetched from; `uid` is only unique within it
     public let uidValidity: UIDValidity?  // That mailbox's UIDVALIDITY when fetched; `uid` is stale once it changes
     public let id: String  // IMAP message ID
+    /// The message has attachments that are not in the cached content, so viewing them needs a network connection.
+    public var hasUncachedAttachments: Bool
 
     /// Creates a new Email instance with the specified properties.
     ///
@@ -81,7 +83,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         uid: UID? = nil,
         mailboxName: String? = nil,
         uidValidity: UIDValidity? = nil,
-        id: String? = nil
+        id: String? = nil,
+        hasUncachedAttachments: Bool = false
     ) {
         self.from = from
         self.sender = sender
@@ -103,6 +106,7 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         self.mailboxName = mailboxName
         self.uidValidity = uidValidity
         self.id = id ?? UUID().uuidString(1)
+        self.hasUncachedAttachments = hasUncachedAttachments
     }
 
     /// Required for `CustomStringConvertible` conformance.

@@ -102,6 +102,16 @@ xcodebuild build \
 - S/MIME and default-language/distribution compliance stay out of this milestone (upstream S/MIME is unimplemented; language and distribution are product decisions)
 - Details and verification: `AlphaMail-iPhone-M8记录.md`
 
+## M9 changes (full offline sync)
+
+- Per-account local store (`MailStore`): SQLite (system `libsqlite3`, no new dependencies) with mailbox metadata, messages, content states and an FTS5 trigram full-text index, plus content files (`Mail/<sha256>.eml` for complete raw messages, `.json` for body-only). Content is deduplicated by normalized Message-ID; storage is capped at 2 GB with LRU eviction of content files
+- Full offline sync (`MailSync`, one actor per account on a dedicated IMAP connection): mailbox metadata with UID diff planning, CONDSTORE/CHANGEDSINCE flag sync with fallbacks, backfill of all history — complete messages within 30 days, text-only bodies (no attachments) for older mail — plus POP3 sync keyed by UIDL
+- Local-first reads: the list loads from the store before syncing; opening a cached message returns the local copy; body-only cached mail renders its body offline with an "attachment needs a network connection" row
+- Local search: synced mailboxes search the local FTS index (works offline, Chinese included); unsynced mailboxes keep the server search
+- New mail notifications now run from sync completion (the first sync stays silent); the list shows sync progress, offline and retry banners
+- Settings: per-account offline storage usage and "Clear Offline Data"; deleting an account removes its whole local directory, pooled clients and sync engine
+- Details and verification: `AlphaMail-iPhone-M9记录.md`
+
 ## TestFlight
 
 Before uploading, create the app record once in App Store Connect (My Apps → + → New App):

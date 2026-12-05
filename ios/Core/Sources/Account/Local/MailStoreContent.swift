@@ -137,10 +137,37 @@ extension MailStore {
             let body: StoredContentBody = try JSONDecoder().decode(StoredContentBody.self, from: data)
             var result: Email = email
             result.body = EmailBody(html: body.html, text: body.text, attachments: [])
+            result.hasUncachedAttachments = try hasAttachments(for: email)
             return result
         case .metadata:
             return nil
         }
+    }
+
+    /// Record whether a message has attachments, from its body structure.
+    ///
+    /// - Parameters:
+    ///   - hasAttachments: Whether the message has attachments.
+    ///   - email: The message to mark.
+    public func setHasAttachments(_ hasAttachments: Bool, for email: Email) throws {
+        guard let uid: UID = email.uid, let mailbox: String = email.mailboxName else {
+            return
+        }
+        try run(
+            "UPDATE messages SET has_attachments = ? WHERE account_id = ? AND mailbox = ? AND uid = ?",
+            [.integer(hasAttachments ? 1 : 0), .text(accountID), .text(mailbox), .integer(Int64(uid.rawValue))]
+        )
+    }
+
+    private func hasAttachments(for email: Email) throws -> Bool {
+        guard let uid: UID = email.uid, let mailbox: String = email.mailboxName else {
+            return false
+        }
+        let rows: [[SQLiteValue]] = try database.query(
+            "SELECT has_attachments FROM messages WHERE account_id = ? AND mailbox = ? AND uid = ?",
+            [.text(accountID), .text(mailbox), .integer(Int64(uid.rawValue))]
+        )
+        return rows.first?.first?.integer == 1
     }
 
     /// The content that still needs to be fetched, newest mail first.

@@ -44,6 +44,7 @@
 "sync_progress" = "正在同步 %1$lld / %2$lld";
 "sync_failed_retry" = "同步失败，点击重试";
 "attachments_header" = "附件";
+"attachment_needs_network" = "附件需要联网查看";
 "save_draft_button" = "保存草稿";
 "compose_draft_saved_title" = "草稿已保存";
 "compose_leave_title" = "离开前是否把这封邮件保存为草稿？";

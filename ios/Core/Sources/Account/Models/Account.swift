@@ -498,8 +498,9 @@ extension Account {
 
     /// Search a mailbox, newest first.
     ///
-    /// IMAP accounts search on the server and fetch the matching headers. POP3 accounts and local mail folders match
-    /// the messages they already load. An empty query returns no results without connecting.
+    /// A mailbox with a synced local store is searched in the local full-text index, so it works offline. IMAP accounts
+    /// whose mailbox has no local data search on the server and fetch the matching headers. POP3 accounts and local
+    /// mail folders match the messages they already load. An empty query returns no results without connecting.
     ///
     /// - Parameters:
     ///   - query: The text to look for in the subject, addresses or body.
@@ -509,6 +510,10 @@ extension Account {
     public func search(_ query: String, in mailbox: Mailbox) async throws -> [Email] {
         let trimmed: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
+        // A synced mailbox is searched in the local full-text index; only mailboxes without local data use the server.
+        if let store: MailStore = try? mailStore, (try? await store.mailbox(named: mailbox.name)) != nil {
+            return try await searchLocal(trimmed, in: mailbox)
+        }
         switch emailProtocol {
         case .imap:
             let client: IMAPClient = try await imapClient

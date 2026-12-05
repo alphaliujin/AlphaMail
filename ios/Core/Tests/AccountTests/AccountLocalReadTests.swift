@@ -124,6 +124,57 @@ struct AccountLocalReadTests {
         #expect(results.map(\.mailboxName) == ["INBOX", "INBOX"])
     }
 
+    @Test func search_usesLocalIndex_whenMailboxSynced() async throws {
+        let account: Account = Self.imapAccount()
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        Account.setMailStore(store, for: account.id)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.upsert(mailbox: inbox, uidValidity: 7, uidNext: 2, highestModSeq: nil, lastSync: .now)
+        let reference: Email = Email(
+            received: Date(timeIntervalSince1970: 1_700_000_000),
+            messageID: ["<idx@example.com>"],
+            subject: "Indexed",
+            uid: UID(1),
+            mailboxName: "INBOX",
+            uidValidity: 7
+        )
+        try await store.insert([reference], in: inbox)
+        try await store.saveBody(html: nil, text: "distinct offline phrase", for: reference)
+        try await store.indexBody(subject: "Indexed", text: "distinct offline phrase", for: ContentKey.forEmail(reference))
+
+        let results: [Email] = try await account.search("distinct offline phrase", in: inbox)
+
+        #expect(results.map(\.uid) == [UID(1)])
+        // Search rows carry no body; opening the result hydrates it from the cached content.
+        let opened: Email = try await account.email(results[0])
+        #expect(opened.body?.text == "distinct offline phrase")
+    }
+
+    @Test func search_fallsBackToServer_whenMailboxNotSynced() async throws {
+        let account: Account = Self.imapAccount()
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        Account.setMailStore(store, for: account.id)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let reference: Email = Email(
+            received: Date(timeIntervalSince1970: 1_700_000_000),
+            messageID: ["<unsynced@example.com>"],
+            subject: "Unsynced",
+            uid: UID(1),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([reference], in: inbox)
+        try await store.indexBody(subject: "Unsynced", text: "only in the store", for: ContentKey.forEmail(reference))
+
+        // The mailbox was never synced, so the search must not use the store and fails against the missing server.
+        await #expect(throws: (any Error).self) {
+            let _: [Email] = try await account.search("only in the store", in: inbox)
+        }
+    }
+
     private static func imapAccount() -> Account {
         Account("me@example.com")
     }

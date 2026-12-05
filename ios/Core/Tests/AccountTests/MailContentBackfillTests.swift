@@ -401,6 +401,60 @@ struct MailContentBackfillTests {
         #expect(try await store.search("distinct html phrase", in: inbox).map(\.uid) == [UID(12)])
     }
 
+    @Test func backfill_bodyWithAttachment_marksAttachmentNeedingNetwork() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<attached-old@example.com>"],
+            subject: "Attached old",
+            uid: UID(13),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: nil, uidNext: nil, highestModSeq: nil)
+        )
+        client.structures[UID(13)] = .multipart(
+            BodyStructure.Multipart(
+                parts: [
+                    Self.textPart("plain", encoding: "7BIT"),
+                    Self.attachmentPart("pdf")
+                ],
+                mediaSubtype: "mixed",
+                extension: nil
+            )
+        )
+        client.sections[UID(13)] = [SectionSpecifier(part: [1]): Data("body text".utf8)]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        try await sync.backfillContent()
+
+        #expect(try await store.contentState(for: email) == .body)
+        let loaded: Email = try #require(try await store.emailContent(for: email))
+        #expect(loaded.hasUncachedAttachments)
+        #expect(loaded.body?.attachments.isEmpty == true)
+    }
+
+    @Test func bodyStructure_detectsAttachmentDisposition() {
+        let structure: BodyStructure = .singlepart(
+            BodyStructure.Singlepart(
+                kind: .text(BodyStructure.Singlepart.Text(mediaSubtype: Media.Subtype("plain"), lineCount: 0)),
+                fields: Self.fields("7BIT"),
+                extension: BodyStructure.Singlepart.Extension(
+                    digest: nil,
+                    dispositionAndLanguage: BodyStructure.DispositionAndLanguage(
+                        disposition: BodyStructure.Disposition(kind: .attachment, parameters: [:])
+                    )
+                )
+            )
+        )
+
+        #expect(MailSync.hasAttachments(in: structure))
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }
@@ -424,6 +478,16 @@ struct MailContentBackfillTests {
             BodyStructure.Singlepart(
                 kind: .text(BodyStructure.Singlepart.Text(mediaSubtype: Media.Subtype(subtype), lineCount: 0)),
                 fields: Self.fields(encoding, charset: charset),
+                extension: nil
+            )
+        )
+    }
+
+    private static func attachmentPart(_ subtype: String) -> BodyStructure {
+        .singlepart(
+            BodyStructure.Singlepart(
+                kind: .basic(Media.MediaType(topLevel: .application, sub: Media.Subtype(subtype))),
+                fields: Self.fields("BASE64"),
                 extension: nil
             )
         )

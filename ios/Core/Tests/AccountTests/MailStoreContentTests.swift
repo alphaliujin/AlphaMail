@@ -79,6 +79,49 @@ struct MailStoreContentTests {
         #expect(loaded.body?.attachments.isEmpty == true)
     }
 
+    @Test func content_bodyRoundTrip_marksUncachedAttachments() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let withAttachment: Email = Email(
+            messageID: ["<attached@example.com>"],
+            subject: "Attached",
+            uid: UID(1),
+            mailboxName: "INBOX"
+        )
+        let withoutAttachment: Email = Email(
+            messageID: ["<plain@example.com>"],
+            subject: "Plain",
+            uid: UID(2),
+            mailboxName: "INBOX"
+        )
+
+        try await store.insert([withAttachment, withoutAttachment], in: Mailbox("INBOX", role: .inbox))
+        try await store.saveBody(html: nil, text: "body", for: withAttachment)
+        try await store.saveBody(html: nil, text: "body", for: withoutAttachment)
+        try await store.setHasAttachments(true, for: withAttachment)
+
+        let attached: Email = try #require(try await store.emailContent(for: withAttachment))
+        #expect(attached.body?.attachments.isEmpty == true)
+        #expect(attached.hasUncachedAttachments)
+        let plain: Email = try #require(try await store.emailContent(for: withoutAttachment))
+        #expect(!plain.hasUncachedAttachments)
+    }
+
+    @Test func content_completeRoundTrip_neverMarksUncachedAttachments() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let email: Email = Email(subject: "Complete", uid: UID(1), mailboxName: "INBOX")
+
+        try await store.insert([email], in: Mailbox("INBOX", role: .inbox))
+        try await store.saveRawMessage(Data("Subject: Complete\r\n\r\nbody".utf8), for: email)
+        try await store.setHasAttachments(true, for: email)
+
+        let loaded: Email? = try await store.emailContent(for: email)
+        #expect(loaded?.hasUncachedAttachments == false)
+    }
+
     @Test func content_backfillOrdersByNewestReceived() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

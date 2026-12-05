@@ -64,6 +64,20 @@ extension MailSync {
         return sections
     }
 
+    /// Whether a body structure contains any attachment parts: non-text leaves, or parts with an attachment
+    /// disposition.
+    static func hasAttachments(in structure: BodyStructure) -> Bool {
+        switch structure {
+        case .singlepart(let singlepart):
+            if case .basic = singlepart.kind {
+                return true
+            }
+            return singlepart.extension?.dispositionAndLanguage?.disposition?.kind == .attachment
+        case .multipart(let multipart):
+            return multipart.parts.contains { hasAttachments(in: $0) }
+        }
+    }
+
     private func backfill(_ entry: ContentBackfill) async throws {
         guard let client: any SyncIMAPClient = imapClient else {
             return
@@ -100,6 +114,9 @@ extension MailSync {
                     structure: structure
                 )
                 try await store.saveBody(html: body.html, text: body.text, for: email)
+                if Self.hasAttachments(in: structure) {
+                    try await store.setHasAttachments(true, for: email)
+                }
                 try await store.indexBody(
                     subject: email.subject,
                     text: Self.indexedText(text: body.text, html: body.html),
@@ -121,6 +138,11 @@ extension MailSync {
         let data: Data = try await client.fetchComplete(uid: uid)
         try await store.saveRawMessage(data, for: email)
         let parsed: Email? = Email(rawMessage: data, uid: String(uid.rawValue), mailboxName: mailboxName)
+        if parsed?.body?.attachments.contains(where: {
+            if case .attachment = $0.contentDisposition { true } else { false }
+        }) == true {
+            try await store.setHasAttachments(true, for: email)
+        }
         try await store.indexBody(
             subject: parsed?.subject ?? email.subject,
             text: Self.indexedText(text: parsed?.body?.text, html: parsed?.body?.html(.none)),

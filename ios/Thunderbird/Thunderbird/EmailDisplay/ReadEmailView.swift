@@ -139,6 +139,15 @@ struct ReadEmailView: View {
                         }
                         .padding()
                         Divider()
+                    } else if email.hasUncachedAttachments {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("attachments_header")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            UncachedAttachmentRow()
+                        }
+                        .padding()
+                        Divider()
                     }
                     if !allowRemoteContent,
                         email.body?.html(.none)?.localizedCaseInsensitiveContains("http") == true
@@ -347,6 +356,22 @@ struct ReadEmailView: View {
                 }
                 .accessibilityLabel(Text("delete_button"))
             }
+        }
+    }
+}
+
+/// A placeholder attachment row for a message whose attachments were not downloaded, so viewing them needs a
+/// network connection.
+private struct UncachedAttachmentRow: View {
+    var body: some View {
+        HStack {
+            Image(systemName: "paperclip")
+                .frame(width: 28)
+                .foregroundStyle(.secondary)
+            Text("attachment_needs_network")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer()
         }
     }
 }
