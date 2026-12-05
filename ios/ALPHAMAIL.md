@@ -93,6 +93,15 @@ xcodebuild build \
 - Gmail and Microsoft OAuth provider entries with `AlphaMailGoogleClientID` / `AlphaMailMicrosoftClientID` Info.plist overrides; sign-in needs an AlphaMail-registered OAuth client
 - Details and verification: `AlphaMail-iPhone-M7记录.md`
 
+## M8 changes (P3: desktop capabilities alignment)
+
+- Mailbox search: IMAP UID SEARCH (UTF-8 charset for non-ASCII queries) from the list's search field; falls back to filtering the loaded list when the server can't search
+- Offline viewing: each account/mailbox list is cached as JSON; when a fetch fails the cached list shows with an offline banner and actions are disabled
+- Compose autocomplete: contacts from the system address book suggest recipients as you type; the app asks for contacts access when composing
+- New mail notifications: an optional switch in Settings posts a foreground banner for messages that arrive in the inbox while the app is open; the first load of a mailbox never notifies
+- S/MIME and default-language/distribution compliance stay out of this milestone (upstream S/MIME is unimplemented; language and distribution are product decisions)
+- Details and verification: `AlphaMail-iPhone-M8记录.md`
+
 ## TestFlight
 
 Before uploading, create the app record once in App Store Connect (My Apps → + → New App):
