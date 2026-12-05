@@ -91,8 +91,12 @@ public actor MailStore {
         """
     ]
 
-    private let accountID: String
-    private let database: SQLiteDatabase
+    /// The `messages` columns, in the order ``email(from:in:uidValidity:)`` expects.
+    static let messageColumns: String = "uid, message_id, thread_id, in_reply_to, addresses, subject, sent, received, flags"
+
+    let accountID: String
+    let database: SQLiteDatabase
+    let directory: URL
 
     /// Make a store for one account.
     ///
@@ -109,6 +113,7 @@ public actor MailStore {
             .appendingPathComponent(accountID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.accountID = accountID.uuidString
+        self.directory = directory
         self.database = try SQLiteDatabase(path: directory.appendingPathComponent("AlphaMail.sqlite"))
         for statement in Self.schema {
             try database.execute(statement)
@@ -240,37 +245,40 @@ public actor MailStore {
         let uidValidity: UIDValidity? = try self.mailbox(named: mailbox.name)?.uidValidity
         let rows: [[SQLiteValue]] = try database.query(
             """
-            SELECT uid, message_id, thread_id, in_reply_to, addresses, subject, sent, received, flags
+            SELECT \(Self.messageColumns)
             FROM messages
             WHERE account_id = ? AND mailbox = ?
             ORDER BY received DESC, uid DESC
             """,
             [.text(accountID), .text(mailbox.name)]
         )
-        return rows.map { row in
-            let uid: UID = UID(rawValue: UInt32(truncatingIfNeeded: row[0].integer ?? 0))
-            let addresses: StoredAddresses =
-                row[4].blob.flatMap { try? JSONDecoder().decode(StoredAddresses.self, from: $0) } ?? StoredAddresses()
-            return Email(
-                from: addresses.from.map(\.address),
-                sender: addresses.sender.map(\.address),
-                replyTo: addresses.replyTo.map(\.address),
-                to: addresses.to.map(\.address),
-                bcc: addresses.bcc.map(\.address),
-                cc: addresses.cc.map(\.address),
-                received: row[7].real.map(Date.init(timeIntervalSince1970:)),
-                sent: row[6].real.map(Date.init(timeIntervalSince1970:)),
-                messageID: Self.strings(row[1]),
-                threadID: Self.strings(row[2]),
-                inReplyTo: Self.strings(row[3]),
-                subject: row[5].text,
-                flags: Self.flags(from: row[8].integer ?? 0),
-                uid: uid,
-                mailboxName: mailbox.name,
-                uidValidity: uidValidity,
-                id: "\(mailbox.name):\(uid.rawValue)"
-            )
-        }
+        return rows.map { email(from: $0, in: mailbox, uidValidity: uidValidity) }
+    }
+
+    /// Restore an email from a `messages` row selected as ``messageColumns``.
+    func email(from row: [SQLiteValue], in mailbox: Mailbox, uidValidity: UIDValidity?) -> Email {
+        let uid: UID = UID(rawValue: UInt32(truncatingIfNeeded: row[0].integer ?? 0))
+        let addresses: StoredAddresses =
+            row[4].blob.flatMap { try? JSONDecoder().decode(StoredAddresses.self, from: $0) } ?? StoredAddresses()
+        return Email(
+            from: addresses.from.map(\.address),
+            sender: addresses.sender.map(\.address),
+            replyTo: addresses.replyTo.map(\.address),
+            to: addresses.to.map(\.address),
+            bcc: addresses.bcc.map(\.address),
+            cc: addresses.cc.map(\.address),
+            received: row[7].real.map(Date.init(timeIntervalSince1970:)),
+            sent: row[6].real.map(Date.init(timeIntervalSince1970:)),
+            messageID: Self.strings(row[1]),
+            threadID: Self.strings(row[2]),
+            inReplyTo: Self.strings(row[3]),
+            subject: row[5].text,
+            flags: Self.flags(from: row[8].integer ?? 0),
+            uid: uid,
+            mailboxName: mailbox.name,
+            uidValidity: uidValidity,
+            id: "\(mailbox.name):\(uid.rawValue)"
+        )
     }
 
     /// The UIDs of the messages saved for a mailbox.
@@ -303,17 +311,17 @@ public actor MailStore {
         return rows.first?.first?.integer.map(Int.init) ?? 0
     }
 
-    private func run(_ sql: String, _ values: [SQLiteValue] = []) throws {
+    func run(_ sql: String, _ values: [SQLiteValue] = []) throws {
         _ = try database.query(sql, values)
     }
 
-    private static func mask(of flags: Set<Flag>) -> Int64 {
+    static func mask(of flags: Set<Flag>) -> Int64 {
         storedFlags.reduce(0) { mask, entry in
             flags.contains(entry.flag) ? mask | entry.bit : mask
         }
     }
 
-    private static func flags(from mask: Int64) -> Set<Flag> {
+    static func flags(from mask: Int64) -> Set<Flag> {
         Set(storedFlags.compactMap { mask & $0.bit != 0 ? $0.flag : nil })
     }
 
@@ -334,7 +342,7 @@ public actor MailStore {
     }
 }
 
-private struct StoredAddress: Codable {
+struct StoredAddress: Codable {
     let value: String
     let label: String?
 
@@ -348,7 +356,7 @@ private struct StoredAddress: Codable {
     }
 }
 
-private struct StoredAddresses: Codable {
+struct StoredAddresses: Codable {
     var from: [StoredAddress] = []
     var sender: [StoredAddress] = []
     var replyTo: [StoredAddress] = []
@@ -368,7 +376,7 @@ private struct StoredAddresses: Codable {
     }
 }
 
-private extension SQLiteValue {
+extension SQLiteValue {
     var integer: Int64? {
         if case .integer(let value) = self {
             return value
