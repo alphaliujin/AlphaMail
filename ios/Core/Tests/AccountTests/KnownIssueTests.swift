@@ -13,20 +13,20 @@ import Testing
 // starts to pass, the test then fails with "known issue was not encountered", and the `withKnownIssue` wrapper
 // has to be removed. The `.bug` trait links each test to its issue.
 struct KnownIssueTests {
-    //Expect: Create the SMTP server without throwing.
+    //Expect: Create the SMTP server with the access token, and no password.
     //Case: When the account signs in with OAuth.
-    @Test(.bug("https://github.com/thunderbird/thunderbird-ios/issues/655", "SMTP: OAuth accounts are refused, so an account signed in with OAuth can't send mail"))
-    func smtpServerInit_doesNotThrow_whenAccountUsesOAuth() {
+    @Test func smtpServerInit_carriesToken_whenAccountUsesOAuth() throws {
         // Arrange
         let server = Server(.smtp, connectionSecurity: .startTLS, authenticationType: .oauth2, username: "user@example.com", hostname: "smtp.example.com")
         let authorization: Authorization = .oauth(user: "user@example.com", token: .bearer("ACCESS", .distantFuture), refresh: .refresh("REFRESH"))
 
-        withKnownIssue("Tracked in #655") {
-            // Act & Assert
-            #expect(throws: Never.self) {
-                try SMTP.Server(server, authorization: authorization)
-            }
-        }
+        // Act
+        let smtp: SMTP.Server = try SMTP.Server(server, authorization: authorization)
+
+        // Assert
+        #expect(smtp.oauthToken == "ACCESS")
+        #expect(smtp.username == "user@example.com")
+        #expect(smtp.password.isEmpty)
     }
 
     //Expect: Leave the access token and refresh token out of the description.

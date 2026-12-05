@@ -18,12 +18,9 @@ enum Request {
     /// `STARTTLS`, which asks to upgrade the connection to TLS.
     case startTLS
     /// `AUTH LOGIN`, which starts signing in with a user name and password.
-    ///
-    /// - Important: It's the only sign-in method, so accounts that use OAuth2, which need `XOAUTH2` or `OAUTHBEARER`,
-    ///   can't send. The Account module also refuses OAuth2 for SMTP.
-    // TODO: Support `XOAUTH2` or `OAUTHBEARER`, and `AUTH PLAIN`, choosing from the methods the server lists after
-    // `EHLO`.
     case authLogin
+    /// `AUTH XOAUTH2` with an OAuth2 access token, which signs in in one step.
+    case authXOAUTH2(user: String, token: String)
     /// The user name for `AUTH LOGIN`, written as base64.
     case authUser(String)
     /// The password for `AUTH LOGIN`, written as base64.
@@ -70,6 +67,10 @@ struct RequestEncoder: MessageToByteEncoder {
             out.writeString("STARTTLS")
         case .authLogin:
             out.writeString("AUTH LOGIN")
+        case .authXOAUTH2(let user, let token):
+            let response: String = "user=\(user)\u{01}auth=Bearer \(token)\u{01}\u{01}"
+            out.writeString("AUTH XOAUTH2 ")
+            out.writeBytes((response.data(using: .utf8) ?? Data()).base64EncodedData())
         case .authUser(let value), .authPassword(let value):
             out.writeBytes((value.data(using: .utf8) ?? Data()).base64EncodedData())
         case .mailFrom(let emailAddress):

@@ -13,7 +13,8 @@ import OSLog
 /// Configure `SMTPClient` with a single ``Server`` and send ``Email``.
 ///
 /// Every recipient of an email gets their own connection and their own copy: connect, greet with `EHLO`, upgrade with
-/// `STARTTLS` when the server uses it, sign in with `AUTH LOGIN`, then `MAIL FROM`, one `RCPT TO`, `DATA` and `QUIT`.
+/// `STARTTLS` when the server uses it, sign in with `AUTH LOGIN` or `AUTH XOAUTH2`, then `MAIL FROM`, one `RCPT TO`,
+/// `DATA` and `QUIT`.
 /// `SendHandler` runs those steps. The connections use a one-thread Network.framework event loop group that the
 /// client creates.
 ///

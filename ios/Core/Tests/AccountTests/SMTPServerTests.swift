@@ -24,4 +24,22 @@ struct SMTPServerTests {
         account.authorization = .basic(user: "sender@example.com", password: "pass")
         _ = try account.smtpClient()
     }
+
+    // The Account layer must carry the server's own security, port and username through to SMTP.
+    @Test func smtpServer_preservesConnectionSecurityAndPort() throws {
+        let server = Server(
+            .smtp,
+            connectionSecurity: .tls,
+            authenticationType: .password,
+            username: "user",
+            hostname: "smtp.example.com",
+            port: 465
+        )
+
+        let smtp: SMTP.Server = try SMTP.Server(server, authorization: .basic(user: "user", password: "pass"))
+
+        #expect(smtp.connectionSecurity == .tls)
+        #expect(smtp.port == 465)
+        #expect(smtp.username == "user")
+    }
 }

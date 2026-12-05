@@ -45,6 +45,14 @@ struct RequestEncoderTests {
         #expect(buffer.readString(length: buffer.readableBytes) == "QUIT\r\n")
     }
 
+    @Test func encode_writesXOAUTH2() throws {
+        var buffer: ByteBuffer = ByteBuffer()
+        try RequestEncoder().encode(data: .authXOAUTH2(user: "user@example.com", token: "ACCESS"), out: &buffer)
+        let expected: String = Data("user=user@example.com\u{01}auth=Bearer ACCESS\u{01}\u{01}".utf8)
+            .base64EncodedString()
+        #expect(buffer.readString(length: buffer.readableBytes) == "AUTH XOAUTH2 \(expected)\r\n")
+    }
+
     // Body lines that start with "." must be sent with an extra "." (RFC 5321 section 4.5.2, #639). Otherwise a line that
     // is just "." ends the email early, and the server removes the leading "." from other lines.
     @Test func encodeTransferData_dotStuffsBody_whenLinesStartWithDot() throws {

@@ -44,4 +44,46 @@ struct SendHandlerTests {
             Issue.record("Expected AUTH LOGIN after EHLO with implicit TLS, got \(second)")
         }
     }
+
+    // An OAuth account sends AUTH XOAUTH2 with its access token, then goes straight to MAIL FROM.
+    @Test func channelRead_sendsXOAUTH2ThenMailFrom_whenServerHasToken() throws {
+        let email: Email = try Email(
+            sender: "sender@example.com",
+            recipients: ["recipient@example.com"],
+            body: try Body(part: Part(data: Data(), contentType: .text(.plain, .ascii)))
+        )
+        let server: Server = Server(
+            .tls,
+            hostname: "smtp.example.com",
+            username: "user@example.com",
+            password: "",
+            oauthToken: "ACCESS",
+            port: 465
+        )
+        let channel: EmbeddedChannel = EmbeddedChannel()
+        let done: EventLoopPromise<Void> = channel.eventLoop.makePromise(of: Void.self)
+        try channel.pipeline.syncOperations.addHandler(SendHandler(email, recipient: nil, server: server, done: done))
+
+        try channel.writeInbound(Response.ok(220, "Ready"))
+        _ = try channel.readOutbound(as: Request.self)
+        try channel.writeInbound(Response.ok(250, "OK"))
+
+        let authOutbound: Request? = try channel.readOutbound(as: Request.self)
+        let auth: Request = try #require(authOutbound)
+        guard case .authXOAUTH2(let user, let token) = auth else {
+            Issue.record("Expected AUTH XOAUTH2, got \(auth)")
+            return
+        }
+        #expect(user == "user@example.com")
+        #expect(token == "ACCESS")
+
+        try channel.writeInbound(Response.ok(235, "Accepted"))
+        let mailOutbound: Request? = try channel.readOutbound(as: Request.self)
+        let mail: Request = try #require(mailOutbound)
+        guard case .mailFrom(let sender) = mail else {
+            Issue.record("Expected MAIL FROM after XOAUTH2, got \(mail)")
+            return
+        }
+        #expect(sender.value == "sender@example.com")
+    }
 }

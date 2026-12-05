@@ -14,6 +14,8 @@ public struct Server: CustomStringConvertible, Equatable, Sendable {
     /// The password for `AUTH LOGIN`. It's sent base64-encoded, which anyone can read unless the connection is
     /// encrypted.
     public let password: String
+    /// The OAuth2 access token for `AUTH XOAUTH2`, when the account signs in with OAuth2.
+    public let oauthToken: String?
     public let port: Int
 
     /// Make a server from its address and credentials.
@@ -23,18 +25,21 @@ public struct Server: CustomStringConvertible, Equatable, Sendable {
     ///   - hostname: The server's host name.
     ///   - username: The user name to sign in with.
     ///   - password: The password to sign in with.
+    ///   - oauthToken: The access token to sign in with, instead of a password.
     ///   - port: The port to connect to. Defaults to 587, the mail submission port.
     public init(
         _ connectionSecurity: ConnectionSecurity = .startTLS,
         hostname: String,
         username: String,
         password: String,
+        oauthToken: String? = nil,
         port: Int = 587
     ) {
         self.connectionSecurity = connectionSecurity
         self.hostname = hostname
         self.username = username
         self.password = password
+        self.oauthToken = oauthToken
         self.port = port
     }
 

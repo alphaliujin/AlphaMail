@@ -8,8 +8,7 @@ import SMTP
 extension Account {
     /// Make an SMTP client for this account's outgoing server.
     ///
-    /// - Throws: `SMTPError.serverProtocolMismatch` when the account has no usable SMTP server, including an account
-    ///   that signs in with OAuth2, which SMTP signing-in doesn't support yet.
+    /// - Throws: `SMTPError.serverProtocolMismatch` when the account has no usable SMTP server.
     /// - Returns: A client that sends through the account's outgoing server with its saved credentials.
     public func smtpClient() throws -> SMTPClient {
         guard let outgoingServer else {

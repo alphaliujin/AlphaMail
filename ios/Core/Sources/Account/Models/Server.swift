@@ -197,15 +197,29 @@ extension SMTP.Server {
     ///   - server: The generic server configuration which must specify the SMTP protocol.
     ///   - authorization: The credentials to use for authentication.
     /// - Throws: `SMTPError.serverProtocolMismatch` when `server.serverProtocol` is not `.smtp`.
-    /// - Throws: `SMTPError.serverProtocolMismatch` when OAuth2 is requested for SMTP.
     public init(_ server: Server, authorization: Authorization) throws {
         guard server.serverProtocol == .smtp else {
             throw SMTPError.serverProtocolMismatch
         }
-        guard server.authenticationType != .oauth2 else {
-            throw SMTPError.serverProtocolMismatch
+        switch authorization {
+        case .oauth(let user, let token, _):
+            self.init(
+                SMTP.ConnectionSecurity(server.connectionSecurity),
+                hostname: server.hostname,
+                username: user,
+                password: "",
+                oauthToken: token.value,
+                port: server.port
+            )
+        case .basic, .none:
+            self.init(
+                SMTP.ConnectionSecurity(server.connectionSecurity),
+                hostname: server.hostname,
+                username: server.username,
+                password: authorization.rawValue,
+                port: server.port
+            )
         }
-        self.init(hostname: server.hostname, username: server.username, password: authorization.rawValue)
     }
 }
 
@@ -264,6 +278,20 @@ private extension Authorization {
 /// Extends `IMAP.ConnectionSecurity` to allow creation from other security protocols.
 private extension IMAP.ConnectionSecurity {
     /// Creates an IMAP connection security value from a generic server value.
+    ///
+    /// - Parameter connectionSecurity: The generic server connection security.
+    init(_ connectionSecurity: Server.ConnectionSecurity) {
+        switch connectionSecurity {
+        case .tls: self = .tls
+        case .startTLS: self = .startTLS
+        case .none: self = .none
+        }
+    }
+}
+
+/// Extends `SMTP.ConnectionSecurity` to allow creation from other security protocols.
+private extension SMTP.ConnectionSecurity {
+    /// Creates an SMTP connection security value from a generic server value.
     ///
     /// - Parameter connectionSecurity: The generic server connection security.
     init(_ connectionSecurity: Server.ConnectionSecurity) {

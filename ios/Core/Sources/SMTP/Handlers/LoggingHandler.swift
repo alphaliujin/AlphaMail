@@ -8,8 +8,9 @@ import OSLog
 /// A pass-through handler that logs the raw bytes sent and received, in debug builds only.
 ///
 /// - Important: ``SMTPClient`` never gives it a logger, so it currently logs nothing. With a logger, the debug log
-///   would include the base64 `AUTH LOGIN` user name and password, which anyone can decode, and the whole email.
-// TODO: Leave the `AUTH LOGIN` lines out of the log if this handler is given a logger.
+///   would include the base64 `AUTH LOGIN` user name and password or the `AUTH XOAUTH2` access token, which anyone can
+///   decode, and the whole email.
+// TODO: Leave the `AUTH LOGIN` and `AUTH XOAUTH2` lines out of the log if this handler is given a logger.
 // Generic NIO channel logger, a pass-through duplex handler
 // Reads the raw bytes going both directions without modifying
 // Logs only when built with DEBUG

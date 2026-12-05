@@ -10,8 +10,8 @@ import NIOSSL
 /// arrives.
 ///
 /// The steps are: wait for the greeting, `EHLO`, then `STARTTLS` and adding a TLS handler if the server uses STARTTLS,
-/// `AUTH LOGIN` with the user name and password, `MAIL FROM`, `RCPT TO`, `DATA`, the email, and `QUIT`. `done`
-/// succeeds after the reply to `QUIT`, or fails with the first error.
+/// `AUTH LOGIN` with the user name and password or `AUTH XOAUTH2` with the access token, `MAIL FROM`, `RCPT TO`,
+/// `DATA`, the email, and `QUIT`. `done` succeeds after the reply to `QUIT`, or fails with the first error.
 ///
 /// - Important: Known problems:
 ///   - Two `fatalError` calls crash the app on unexpected server behavior: a reply while the TLS handler is being
@@ -78,15 +78,21 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
         context.writeAndFlush(wrapOutboundOut(command)).cascadeFailure(to: done)
     }
 
-    /// Start `AUTH LOGIN`. For STARTTLS, wait until the `NIOSSLClientHandler` is in the pipeline; implicit TLS is
-    /// already provided by Network.framework and needs no handler check.
+    /// Start `AUTH LOGIN` or `AUTH XOAUTH2`. For STARTTLS, wait until the `NIOSSLClientHandler` is in the pipeline;
+    /// implicit TLS is already provided by Network.framework and needs no handler check.
     ///
     /// Uses and then clears the context saved in `context`. The check succeeds right away when it runs on the event
     /// loop, which it always does here.
-    private func sendAuthLogin() {
+    private func sendAuth() {
         @Sendable func send() {
             guard let context else { return }
-            self.send(context: context, command: .authLogin)
+            let command: Request =
+                if let token: String = server.oauthToken {
+                    .authXOAUTH2(user: server.username, token: token)
+                } else {
+                    .authLogin
+                }
+            self.send(context: context, command: command)
             expect = .okForAuthBegin
         }
 
@@ -130,7 +136,7 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                     expect = .okForStartTLS
                 case .tls, .none:
                     self.context = context
-                    sendAuthLogin()
+                    sendAuth()
                 }
             case .okForStartTLS:
                 expect = .tlsHandlerToBeAdded
@@ -147,7 +153,7 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                         case .failure(let error):
                             self.expect = .error(error)
                         case .success:
-                            self.sendAuthLogin()
+                            self.sendAuth()
                         }
                         break
                     default:
@@ -157,8 +163,13 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
             case .tlsHandlerToBeAdded:
                 fatalError("SMTP.SendHandler.channelRead(context:data:) before TLS handler added to pipeline")
             case .okForAuthBegin:
-                send(context: context, command: .authUser(server.username))
-                expect = .okAfterUsername
+                if server.oauthToken != nil {
+                    send(context: context, command: .mailFrom(email.sender))
+                    expect = .okAfterMailFrom
+                } else {
+                    send(context: context, command: .authUser(server.username))
+                    expect = .okAfterUsername
+                }
             case .okAfterUsername:
                 send(context: context, command: .authPassword(server.password))
                 expect = .okAfterPassword
