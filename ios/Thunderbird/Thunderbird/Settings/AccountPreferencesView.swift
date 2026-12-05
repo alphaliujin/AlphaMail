@@ -92,6 +92,9 @@ struct AccountPreferencesView: View {
                         ByteCountFormatter.string(fromByteCount: Int64(storageUsage), countStyle: .file)
                     )
                 )
+                Text("offline_sync_range")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Button("clear_offline_data_button", role: .destructive) {
                     isConfirmingClearOfflineData = true
                 }

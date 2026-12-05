@@ -197,6 +197,118 @@ struct MailboxSyncModelTests {
         #expect(flags?.contains(.seen) == true)
         #expect(flags?.contains(.flagged) == true)
     }
+
+    @Test func model_load_syncsDefaultMailboxSelection() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let listed: [Mailbox] = [
+            inbox,
+            Mailbox("[Gmail]", pathSeparator: "/", isSelectable: false),
+            Mailbox("All Mail", role: nil),
+            Mailbox("Trash", role: .trash),
+            Mailbox("Junk", role: .junk),
+            Mailbox("Archive", role: .archive)
+        ]
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1)])
+        let notifications: NotificationRecorder = NotificationRecorder()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { emails, account, mailbox in
+                notifications.observe(emails, account: account, mailbox: mailbox)
+            },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) },
+            mailboxes: { _ in listed }
+        )
+
+        await model.load(mailbox: inbox, account: account)
+
+        #expect(Array(client.selectedMailboxes.prefix(3)) == ["INBOX", "All Mail", "Archive"])
+        #expect(Set(client.selectedMailboxes) == Set(["INBOX", "All Mail", "Archive"]))
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        #expect(try await store.localUIDs(in: Mailbox("All Mail")) == [UID(1)])
+        #expect(try await store.localUIDs(in: Mailbox("Archive")) == [UID(1)])
+        #expect(try await store.localUIDs(in: Mailbox("[Gmail]")).isEmpty)
+        #expect(try await store.localUIDs(in: Mailbox("Trash")).isEmpty)
+        #expect(notifications.observations.count == 1)
+        #expect(notifications.delivered.isEmpty)
+    }
+
+    @Test func model_load_nonInboxMailbox_doesNotNotify() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let archive: Mailbox = Mailbox("Archive", role: .archive)
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1)])
+        let notifications: NotificationRecorder = NotificationRecorder()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { emails, account, mailbox in
+                notifications.observe(emails, account: account, mailbox: mailbox)
+            },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) },
+            mailboxes: { _ in [archive] }
+        )
+
+        await model.load(mailbox: archive, account: account)
+
+        #expect(notifications.observations.isEmpty)
+        #expect(model.emails.map(\.uid) == [UID(1)])
+    }
+
+    @Test func model_load_mailboxOutsideDefaultSelection_stillSyncs() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let trash: Mailbox = Mailbox("Trash", role: .trash)
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1)])
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) },
+            mailboxes: { _ in [inbox, trash] }
+        )
+
+        await model.load(mailbox: trash, account: account)
+
+        #expect(Array(client.selectedMailboxes.prefix(2)) == ["INBOX", "Trash"])
+        #expect(Set(client.selectedMailboxes) == Set(["INBOX", "Trash"]))
+        #expect(try await store.localUIDs(in: trash) == [UID(1)])
+        #expect(model.emails.map(\.uid) == [UID(1)])
+    }
+
+    @Test func model_upgradeCachedContent_fetchesCompleteMessage() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<upgrade@example.com>"],
+            subject: "Upgrade",
+            uid: UID(1),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        try await store.saveBody(html: nil, text: "cached body", for: email)
+        let client: TestSyncClient = TestSyncClient(uids: [])
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) }
+        )
+
+        let upgraded: Email? = await model.upgradeCachedContent(email, account: account)
+
+        #expect(upgraded?.body?.text == "body")
+        #expect(try await store.contentState(for: email) == .complete)
+    }
 }
 
 @MainActor
@@ -316,6 +428,7 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
     private struct State: Sendable {
         var uids: [UID]
         var selectedMailbox: String?
+        var selectedMailboxes: [String] = []
         var status: MailboxSyncStatus = MailboxSyncStatus(
             uidValidity: UIDValidity(1),
             uidNext: nil,
@@ -342,6 +455,10 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
         state.withLock { $0.selectCount }
     }
 
+    var selectedMailboxes: [String] {
+        state.withLock { $0.selectedMailboxes }
+    }
+
     var isDisconnected: Bool {
         state.withLock { $0.isDisconnected }
     }
@@ -351,6 +468,7 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
         await gate?.wait()
         return state.withLock { state in
             state.selectedMailbox = mailbox
+            state.selectedMailboxes.append(mailbox)
             return state.status
         }
     }

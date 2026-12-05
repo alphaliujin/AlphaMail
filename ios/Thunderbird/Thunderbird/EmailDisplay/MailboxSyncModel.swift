@@ -14,10 +14,12 @@ private struct MailboxSyncFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Loads one mailbox's list from the local store, syncs it, and reloads what the sync wrote.
+/// Loads one mailbox's list from the local store, syncs the account, and reloads what the sync wrote.
 ///
-/// The list shows the store's messages first, so cached mail is visible before the server answers. A successful sync
-/// of an inbox then hands the store's inbox list to `NewMailNotifier` once: its tracker baseline keeps the first sync
+/// The list shows the store's messages first, so cached mail is visible before the server answers. A load syncs the
+/// account's default mailbox set (every selectable LIST mailbox except Trash and Junk, plus the mailbox being viewed),
+/// so the first load of any mailbox brings the whole account up to date in the background. A successful sync of an
+/// inbox then hands the store's inbox list to `NewMailNotifier` once: its tracker baseline keeps the first sync
 /// silent and only later arrivals notify. Sync progress is published at most a few times per second.
 @MainActor
 @Observable
@@ -31,6 +33,7 @@ final class MailboxSyncModel {
     typealias StoreProvider = (Account) throws -> MailStore
     typealias NotifyHandler = @MainActor (_ emails: [Email], _ account: Account, _ mailbox: Mailbox) -> Void
     typealias SyncFactory = @MainActor (_ account: Account, _ store: MailStore) async throws -> MailSync
+    typealias MailboxesProvider = (Account) async throws -> [Mailbox]
 
     private struct Current {
         let account: Account
@@ -55,6 +58,7 @@ final class MailboxSyncModel {
     private let storeProvider: StoreProvider
     private let notify: NotifyHandler
     private let syncFactory: SyncFactory
+    private let mailboxesProvider: MailboxesProvider
 
     private var current: Current?
     private var syncs: [UUID: MailSync] = [:]
@@ -72,11 +76,13 @@ final class MailboxSyncModel {
         notify: @escaping NotifyHandler = { emails, account, mailbox in
             NewMailNotifier.shared.observe(emails, account: account, mailbox: mailbox)
         },
-        syncFactory: @escaping SyncFactory = MailboxSyncModel.makeSync
+        syncFactory: @escaping SyncFactory = MailboxSyncModel.makeSync,
+        mailboxes: @escaping MailboxesProvider = { try await $0.mailboxes() }
     ) {
         self.storeProvider = store
         self.notify = notify
         self.syncFactory = syncFactory
+        self.mailboxesProvider = mailboxes
         self.deletionObserver = NotificationCenter.default.addObserver(
             forName: AccountManagerNotification.didDeleteAccount,
             object: nil,
@@ -151,7 +157,7 @@ final class MailboxSyncModel {
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             switch account.emailProtocol {
             case .imap:
-                await sync.sync(mailboxes: [mailbox])
+                await sync.sync(mailboxes: await Self.syncMailboxes(account: account, mailbox: mailbox, provider: mailboxesProvider))
             case .pop3:
                 _ = try? await account.performPOP3Retention()
                 guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -172,6 +178,34 @@ final class MailboxSyncModel {
             emails = reloaded
             isShowingCachedMail = false
         }
+    }
+
+    /// The mailboxes a sync covers: the default selection of the server's listed mailboxes.
+    ///
+    /// A failing LIST falls back to the mailbox being viewed. That mailbox is also kept when it is outside the
+    /// default set, such as Trash, so the list the user is looking at still syncs.
+    private static func syncMailboxes(
+        account: Account,
+        mailbox: Mailbox,
+        provider: @escaping MailboxesProvider
+    ) async -> [Mailbox] {
+        let listed: [Mailbox] = (try? await provider(account)) ?? []
+        var selection: [Mailbox] = SyncMailboxes.defaultSelection(listed)
+        if selection.allSatisfy({ $0.name != mailbox.name }) {
+            selection.append(listed.first { $0.name == mailbox.name } ?? mailbox)
+        }
+        return selection
+    }
+
+    /// Upgrade a body-only cached message to its complete raw form, so its attachments download on demand.
+    ///
+    /// The fetch runs on the account's sync connection. A failed fetch returns `nil` and leaves the cached body, so
+    /// the message stays readable offline.
+    func upgradeCachedContent(_ email: Email, account: Account) async -> Email? {
+        guard !deletedAccounts.contains(account.id) else { return nil }
+        guard let store: MailStore = try? storeProvider(account) else { return nil }
+        guard let sync: MailSync = try? await sync(for: account, store: store) else { return nil }
+        return await sync.upgradeContent(for: email)
     }
 
     /// Whether the mailbox's list comes from the sync store.

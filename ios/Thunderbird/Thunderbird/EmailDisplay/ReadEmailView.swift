@@ -35,6 +35,7 @@ struct ReadEmailView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(MailboxSelection.self) private var selection: MailboxSelection
     @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
+    @Environment(MailboxSyncModel.self) private var syncModel: MailboxSyncModel
     @Environment(\.dismiss) private var dismiss
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
@@ -61,12 +62,20 @@ struct ReadEmailView: View {
 
     /// Reload the email from the selected account, keeping the current copy if the reload fails or there is no
     /// account. Opening the reader marks the message read.
+    ///
+    /// A cached body-only message is shown first; when it has attachments, its complete form is fetched on demand so
+    /// the reader re-renders with real attachment rows once the upgrade lands.
     private func refresh(markRead: Bool = true) async {
         guard let account, let email else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         if let reloaded: Email = try? await account.email(email) {
             self.email = reloaded
+        }
+        if self.email?.hasUncachedAttachments == true,
+            let upgraded: Email = await syncModel.upgradeCachedContent(self.email!, account: account)
+        {
+            self.email = upgraded
         }
         if markRead, let current: Email = self.email, !current.flags.contains(.seen) {
             try? await account.setRead(true, on: current)
@@ -144,7 +153,9 @@ struct ReadEmailView: View {
                             Text("attachments_header")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            UncachedAttachmentRow()
+                            UncachedAttachmentRow {
+                                Task { await refresh(markRead: false) }
+                            }
                         }
                         .padding()
                         Divider()
@@ -361,18 +372,23 @@ struct ReadEmailView: View {
 }
 
 /// A placeholder attachment row for a message whose attachments were not downloaded, so viewing them needs a
-/// network connection.
+/// network connection. Tapping it retries the download.
 private struct UncachedAttachmentRow: View {
+    let retry: () -> Void
+
     var body: some View {
-        HStack {
-            Image(systemName: "paperclip")
-                .frame(width: 28)
-                .foregroundStyle(.secondary)
-            Text("attachment_needs_network")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Spacer()
+        Button(action: retry) {
+            HStack {
+                Image(systemName: "paperclip")
+                    .frame(width: 28)
+                    .foregroundStyle(.secondary)
+                Text("attachment_needs_network")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -988,6 +1004,7 @@ struct ContactCellView: View {
     .environment(AccountManager())
     .environment(MailboxSelection())
     .environment(UnifiedMailboxManager())
+    .environment(MailboxSyncModel())
 }
 
 /// Extends `ToolbarItemPlacement` with platform-appropriate toolbar placements for the reader.

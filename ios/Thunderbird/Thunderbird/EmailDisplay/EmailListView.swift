@@ -272,6 +272,7 @@ struct EmailListView: View {
             }
         }
         .environment(selection)
+        .environment(model)
         .error($error)
     }
 }

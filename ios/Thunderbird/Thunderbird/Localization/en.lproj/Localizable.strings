@@ -80,6 +80,9 @@
 "offline_cached_mail_banner" = "Offline: showing cached messages";
 "sync_progress" = "Syncing %1$lld of %2$lld";
 "sync_failed_retry" = "Sync failed. Tap to retry";
+"sync_error_no_imap_connection" = "No IMAP connection for the sync";
+"sync_error_no_pop3_connection" = "No POP3 connection for the sync";
+"sync_error_messages_not_downloaded" = "%1$lld message(s) could not be downloaded";
 "attachments_header" = "Attachments";
 "attachment_needs_network" = "Attachment needs a network connection";
 "save_draft_button" = "Save Draft";
@@ -197,6 +200,7 @@
 "account_signature_label" = "Signature";
 "offline_mail_heading" = "Offline Mail";
 "offline_storage_usage" = "Storage Used: %1$@";
+"offline_sync_range" = "All of your mail is synced for offline reading. Attachments from the last 30 days download automatically; older attachments download when you open them.";
 "clear_offline_data_button" = "Clear Offline Data";
 "clear_offline_data_confirm_title" = "Clear Offline Data?";
 "clear_offline_data_confirm_message" = "Downloaded messages and attachments will be removed from this device. Your mail stays on the server and downloads again on the next sync.";

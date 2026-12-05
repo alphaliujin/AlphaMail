@@ -43,6 +43,9 @@
 "offline_cached_mail_banner" = "离线：显示缓存的邮件";
 "sync_progress" = "正在同步 %1$lld / %2$lld";
 "sync_failed_retry" = "同步失败，点击重试";
+"sync_error_no_imap_connection" = "同步没有可用的 IMAP 连接";
+"sync_error_no_pop3_connection" = "同步没有可用的 POP3 连接";
+"sync_error_messages_not_downloaded" = "%1$lld 封邮件下载失败，将在下次同步重试";
 "attachments_header" = "附件";
 "attachment_needs_network" = "附件需要联网查看";
 "save_draft_button" = "保存草稿";
@@ -180,6 +183,7 @@
 "account_signature_label" = "签名";
 "offline_mail_heading" = "离线邮件";
 "offline_storage_usage" = "已用空间：%1$@";
+"offline_sync_range" = "全部历史邮件都会同步，离线也可阅读。最近 30 天的附件自动下载；更早的附件在打开邮件时按需下载。";
 "clear_offline_data_button" = "清除离线数据";
 "clear_offline_data_confirm_title" = "清除离线数据？";
 "clear_offline_data_confirm_message" = "已下载的邮件和附件将从此设备删除。邮件仍保留在服务器上，下次同步时会重新下载。";
