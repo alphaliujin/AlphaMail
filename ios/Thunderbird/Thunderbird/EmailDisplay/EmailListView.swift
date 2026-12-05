@@ -18,6 +18,7 @@ import SwiftUI
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
+    @Environment(\.scenePhase) private var scenePhase
     let selection: MailboxSelection
     @State private var emails: [Email] = []
     @State private var error: Error?
@@ -185,6 +186,18 @@ struct EmailListView: View {
             }
             .task(id: selection.mailbox?.id) {
                 await refresh()
+            }
+            .task {
+                await AutoRefresh().run {
+                    guard scenePhase == .active else { return }
+                    await refresh()
+                    await unifiedMailboxManager.refreshMailboxes()
+                }
+            }
+            .onChange(of: scenePhase) {
+                if scenePhase == .active {
+                    Task { await refresh() }
+                }
             }
         }
         .environment(selection)
