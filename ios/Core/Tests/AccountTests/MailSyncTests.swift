@@ -197,6 +197,121 @@ struct MailSyncTests {
         #expect(messages.first { $0.uid == UID(2) }?.flags == [.flagged])
     }
 
+    @Test func sync_condstoreBecomesUnavailable_fetchesFullFlagList() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: UID(3), highestModSeq: 100),
+            uids: [UID(1), UID(2)]
+        )
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+        try await sync.syncMailbox(inbox)
+
+        client.status = MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: UID(3), highestModSeq: nil)
+        client.flags = [UID(1): [.seen]]
+        try await sync.syncMailbox(inbox)
+
+        #expect(client.changedSinceValues == [nil])
+        #expect(client.flagListCalls == 1)
+        let messages: [Email] = try await store.messages(in: inbox)
+        #expect(messages.first { $0.uid == UID(1) }?.flags == [.seen])
+    }
+
+    @Test func sync_mailboxFailure_continuesWithLaterMailboxes() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let archive: Mailbox = Mailbox("Archive", role: .archive)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: UID(3), highestModSeq: nil),
+            uids: []
+        )
+        client.failingMailboxes = ["INBOX"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+        let stream: AsyncStream<SyncEvent> = await sync.events()
+
+        await sync.sync(mailboxes: [inbox, archive])
+
+        var events: [SyncEvent] = []
+        for await event in stream {
+            events.append(event)
+            if case .failed = event {
+                break
+            }
+        }
+        #expect(client.selectedMailboxes == ["INBOX", "Archive"])
+        #expect(Array(events.dropLast()) == [.mailboxStarted("INBOX"), .mailboxStarted("Archive"), .mailboxFinished("Archive")])
+        guard case .failed(let message) = events.last else {
+            Issue.record("Unexpected events: \(events)")
+            return
+        }
+        #expect(message.contains("INBOX"))
+    }
+
+    @Test func sync_singleFlight_mergesTriggers() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let archive: Mailbox = Mailbox("Archive", role: .archive)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: UID(1), highestModSeq: nil),
+            uids: []
+        )
+        let gate: SelectGate = SelectGate()
+        client.gatedMailbox = "INBOX"
+        client.selectGate = gate
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+        let stream: AsyncStream<SyncEvent> = await sync.events()
+
+        let first: Task<Void, Never> = Task {
+            await sync.sync(mailboxes: [inbox])
+        }
+        await gate.waitUntilStarted()
+        await sync.sync(mailboxes: [archive])
+        await gate.open()
+        await first.value
+
+        var events: [SyncEvent] = []
+        for await event in stream {
+            events.append(event)
+            if event == .completed {
+                break
+            }
+        }
+        #expect(client.selectedMailboxes == ["INBOX", "Archive"])
+        #expect(
+            events == [
+                .mailboxStarted("INBOX"),
+                .mailboxFinished("INBOX"),
+                .mailboxStarted("Archive"),
+                .mailboxFinished("Archive"),
+                .completed,
+            ]
+        )
+    }
+
+    @Test func makeIMAPClient_withoutIncomingServer_throws() async throws {
+        let account: Account = Account(name: "user@example.com", servers: [Server(.smtp)])
+        await #expect(throws: IMAPError.self) {
+            _ = try await account.makeIMAPClient()
+        }
+    }
+
+    @Test func makeIMAPClient_nonIMAPIncomingServer_throws() async throws {
+        let account: Account = Account(
+            name: "user@example.com",
+            identities: ["user@example.com"],
+            servers: [Server(.pop3)]
+        )
+        await #expect(throws: IMAPError.self) {
+            _ = try await account.makeIMAPClient()
+        }
+    }
+
     @Test func sync_emitsEventSequence() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -263,8 +378,12 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     var changedFlags: [UID: Set<Flag>] = [:]
     var selectError: (any Error)?
     var searchError: (any Error)?
+    var failingMailboxes: Set<String> = []
+    var gatedMailbox: String?
+    var selectGate: SelectGate?
 
     private(set) var selectedMailbox: String?
+    private(set) var selectedMailboxes: [String] = []
     private(set) var headerBatches: [[UID]] = []
     private(set) var changedSinceValues: [UInt64?] = []
     private(set) var flagListCalls: Int = 0
@@ -275,6 +394,13 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     }
 
     func select(mailbox: String) async throws -> MailboxSyncStatus {
+        selectedMailboxes.append(mailbox)
+        if mailbox == gatedMailbox {
+            await selectGate?.enter()
+        }
+        if failingMailboxes.contains(mailbox) {
+            throw FakeError()
+        }
         if let selectError {
             throw selectError
         }
@@ -321,5 +447,39 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
 
     func fetchBodyStructure(uid: UID) async throws -> BodyStructure? {
         nil
+    }
+}
+
+private actor SelectGate {
+    private var started: Bool = false
+    private var opened: Bool = false
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var openWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        started = true
+        for waiter in startWaiters {
+            waiter.resume()
+        }
+        startWaiters.removeAll()
+        guard !opened else {
+            return
+        }
+        await withCheckedContinuation { openWaiters.append($0) }
+    }
+
+    func waitUntilStarted() async {
+        guard !started else {
+            return
+        }
+        await withCheckedContinuation { startWaiters.append($0) }
+    }
+
+    func open() {
+        opened = true
+        for waiter in openWaiters {
+            waiter.resume()
+        }
+        openWaiters.removeAll()
     }
 }

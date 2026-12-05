@@ -20,6 +20,17 @@ enum SyncPlanner {
     }
 }
 
+/// The set of mailboxes a sync covers by default.
+public enum SyncMailboxes {
+    /// Every mailbox except Trash and Junk, in server order.
+    ///
+    /// All Mail is kept: untagged Gmail mail only exists there. IMAP's non-selectable attribute isn't exposed by
+    /// ``Mailbox``, so its mailboxes can't be excluded here.
+    public static func defaultSelection(_ mailboxes: [Mailbox]) -> [Mailbox] {
+        mailboxes.filter { $0.role != .trash && $0.role != .junk }
+    }
+}
+
 /// Synchronizes one account's mailbox metadata with the server.
 public actor MailSync {
     private enum Limit {
@@ -33,6 +44,9 @@ public actor MailSync {
     let client: any SyncIMAPClient
     private var eventStream: AsyncStream<SyncEvent>?
     private var eventContinuation: AsyncStream<SyncEvent>.Continuation?
+    private var isSyncing: Bool = false
+    private var queuedMailboxes: [Mailbox] = []
+    private var queuedNames: Set<String> = []
 
     public init(accountID: UUID, store: MailStore, client: any SyncIMAPClient) {
         self.accountID = accountID
@@ -54,22 +68,55 @@ public actor MailSync {
         return stream
     }
 
+    /// Sync the given mailboxes in order, then backfill message content.
+    ///
+    /// Only one run is active per account: a trigger that arrives while a run is in progress joins that run's queue
+    /// instead of starting a second one. A mailbox that fails does not stop the others; the run ends with a single
+    /// `.failed` event naming the failed mailboxes, and `.completed` is only emitted when every mailbox succeeded.
     public func sync(mailboxes: [Mailbox]) async {
-        for mailbox in mailboxes {
+        for mailbox in mailboxes where !queuedNames.contains(mailbox.name) {
+            queuedNames.insert(mailbox.name)
+            queuedMailboxes.append(mailbox)
+        }
+        guard !isSyncing else {
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        var failures: [String] = []
+        while true {
+            await syncQueued(into: &failures)
+            if failures.isEmpty, queuedMailboxes.isEmpty {
+                do {
+                    try await backfillContent()
+                } catch {
+                    failures.append(error.localizedDescription)
+                }
+            }
+            guard !queuedMailboxes.isEmpty else {
+                break
+            }
+        }
+
+        if failures.isEmpty {
+            emit(.completed)
+        } else {
+            emit(.failed(failures.joined(separator: "; ")))
+        }
+    }
+
+    private func syncQueued(into failures: inout [String]) async {
+        while !queuedMailboxes.isEmpty {
+            let mailbox: Mailbox = queuedMailboxes.removeFirst()
+            queuedNames.remove(mailbox.name)
             emit(.mailboxStarted(mailbox.name))
             do {
                 try await syncMailbox(mailbox)
                 emit(.mailboxFinished(mailbox.name))
             } catch {
-                emit(.failed(error.localizedDescription))
-                return
+                failures.append("\(mailbox.name): \(error.localizedDescription)")
             }
-        }
-        do {
-            try await backfillContent()
-            emit(.completed)
-        } catch {
-            emit(.failed(error.localizedDescription))
         }
     }
 
@@ -102,16 +149,14 @@ public actor MailSync {
         }
         try await store.reclaimUnreferencedContent()
 
-        if stored?.highestModSeq != nil || selected.highestModSeq != nil {
-            let flags: [(uid: UID, flags: Set<Flag>)] = try await client.fetchFlags(changedSince: stored?.highestModSeq)
-            for entry in flags {
-                try await store.setFlags(entry.flags, in: mailbox, uid: entry.uid)
-            }
+        let flags: [(uid: UID, flags: Set<Flag>)]
+        if selected.highestModSeq == nil {
+            flags = try await client.fetchFlagList()
         } else {
-            let flags: [(uid: UID, flags: Set<Flag>)] = try await client.fetchFlagList()
-            for entry in flags {
-                try await store.setFlags(entry.flags, in: mailbox, uid: entry.uid)
-            }
+            flags = try await client.fetchFlags(changedSince: stored?.highestModSeq)
+        }
+        for entry in flags {
+            try await store.setFlags(entry.flags, in: mailbox, uid: entry.uid)
         }
 
         try await store.upsert(

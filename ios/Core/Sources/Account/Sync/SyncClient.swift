@@ -42,9 +42,9 @@ public protocol SyncIMAPClient: Sendable {
 
 /// Adapts ``IMAPClient`` to ``SyncIMAPClient``.
 ///
-/// The account's own client is shared with the UI, whose mailbox selection interleaves with the sync's. The adapter
-/// remembers which mailbox its last `select` opened, so fetched headers carry the mailbox name and UIDVALIDITY that
-/// give their UIDs meaning.
+/// The sync connection is dedicated to the sync engine (see ``Account/makeIMAPClient()``) and is not shared with the
+/// UI, so neither side's mailbox selection interleaves with the other's. The adapter remembers which mailbox its last
+/// `select` opened, so fetched headers carry the mailbox name and UIDVALIDITY that give their UIDs meaning.
 public final class IMAPClientAdapter: SyncIMAPClient, @unchecked Sendable {
     private struct Selection: Sendable {
         var mailbox: String

@@ -305,6 +305,24 @@ extension Account {
         }
     }
 
+    /// Create and connect a new IMAP client for the account.
+    ///
+    /// The client is not added to the shared pool: whoever calls this owns the connection, so a sync's mailbox
+    /// selection never interleaves with the UI's on the account's pooled client.
+    ///
+    /// - Throws: An error if the account has no incoming server, the server is not IMAP, or connecting or signing in
+    ///   fails.
+    /// - Returns: A connected and authenticated `IMAPClient`.
+    public func makeIMAPClient() async throws -> IMAPClient {
+        guard let incomingServer else {
+            throw IMAPError.serverProtocolMismatch
+        }
+        let client: IMAPClient = IMAPClient(try IMAP.Server(incomingServer, authorization: incomingAuthorization))
+        try await client.connect()
+        try await client.authenticate()
+        return client
+    }
+
     /// The JMAP client associated with the account.
     ///
     /// - Throws: An error if the server protocol mismatches or session is not found.
