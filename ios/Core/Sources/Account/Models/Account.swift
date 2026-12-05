@@ -472,10 +472,27 @@ extension Account {
         }
     }
 
+    /// Search the mail cached in the local store of one mailbox, newest first.
+    ///
+    /// Callers fall back to the server search when the account has no local store or the mailbox has not been synced.
+    ///
+    /// - Parameters:
+    ///   - query: The text to look for in the subject or body.
+    ///   - mailbox: The mailbox to search.
+    /// - Throws: An error if the local store cannot be opened or searched.
+    /// - Returns: The matching emails.
+    public func searchLocal(_ query: String, in mailbox: Mailbox) async throws -> [Email] {
+        try await mailStore.search(query, in: mailbox)
+    }
+
     /// Fetches a single email by its identifier.
     ///
     /// UIDs are only unique within a mailbox, so this opens the email's `mailboxName` before fetching. An email
     /// without one is fetched from whichever mailbox the account's IMAP client last selected.
+    ///
+    /// The cached copy in the local store is returned first, whether it is the complete message or only its body.
+    /// The email's UIDVALIDITY must still match the mailbox's stored one, or the cached content may belong to a
+    /// different message. A miss falls back to the server and caches what it fetches.
     ///
     /// The mailbox is opened read-only (`EXAMINE`), since reading needs no write access. If its UIDVALIDITY no longer
     /// matches the email's, the email's UID may now name another message, so this throws instead of fetching (see
@@ -487,6 +504,9 @@ extension Account {
     ///   unsupported.
     /// - Returns: The fetched `Email` object.
     public func email(_ email: Email) async throws -> Email {
+        if Self.localMailboxKind(for: email.mailboxName) == nil, let cached: Email = await cachedEmail(for: email) {
+            return cached
+        }
         switch emailProtocol {
         case .imap:
             guard let uid: UID = email.uid else {
@@ -500,7 +520,9 @@ extension Account {
                 }
             }
             let message: Message = try await client.fetch(uid: uid)
-            return Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
+            let fetched: Email = Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
+            await cache(message, for: fetched)
+            return fetched
         case .jmap:
             throw AccountError.emailAddressNotSupported
         case .pop3:
@@ -532,8 +554,8 @@ extension Account {
             guard let index: Int = identifiers.first(where: { $0.value == email.id })?.key else {
                 throw POP3Error.invalidResponse("UIDL \(email.id) not found")
             }
-            let rawMessage: String = try await client.retrieve(index)
-            guard var fetched: Email = Email(rawMessage: Data(rawMessage.utf8), uid: email.id) else {
+            let rawMessage: Data = Data(try await client.retrieve(index).utf8)
+            guard var fetched: Email = Email(rawMessage: rawMessage, uid: email.id) else {
                 throw POP3Error.invalidResponse("Message \(email.id) not decoded")
             }
             let local: (read: Bool, flagged: Bool) = await localStore.flags(for: email.id)
@@ -543,8 +565,72 @@ extension Account {
             if local.flagged {
                 fetched.flags.insert(.flagged)
             }
+            await cache(rawMessage, uidl: email.id, parsed: fetched)
             return fetched
         }
+    }
+
+    /// The locally stored copy of an email, when its content is cached and its UIDVALIDITY still matches.
+    private func cachedEmail(for email: Email) async -> Email? {
+        guard let store: MailStore = try? mailStore else {
+            return nil
+        }
+        if let mailboxName: String = email.mailboxName,
+            let expected: UIDValidity = email.uidValidity,
+            let stored: UIDValidity = try? await store.mailbox(named: mailboxName)?.uidValidity,
+            stored != expected
+        {
+            return nil
+        }
+        guard let state: ContentState = try? await store.contentState(for: email), state != .metadata,
+            let cached: Email = try? await store.emailContent(for: email)
+        else {
+            return nil
+        }
+        try? await store.markAccessed(ContentKey.forEmail(email))
+        return cached
+    }
+
+    /// Save a fetched IMAP message, full raw form, and index its body for local search.
+    private func cache(_ message: Message, for email: Email) async {
+        guard let rawMessage: Data = message.sections[.complete], let store: MailStore = try? mailStore else {
+            return
+        }
+        await cache(rawMessage, for: email, in: store)
+    }
+
+    /// Save a fetched POP3 message and index its body for local search.
+    ///
+    /// The message is keyed by the local UID the sync's UIDL mapping assigned. Without a mapping there is no stable
+    /// key for it, so caching is skipped rather than inventing one.
+    private func cache(_ rawMessage: Data, uidl: String, parsed: Email) async {
+        guard let store: MailStore = try? mailStore else {
+            return
+        }
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        guard let mapping: [String: UID] = try? await store.pop3Mapping(in: inbox), let uid: UID = mapping[uidl] else {
+            return
+        }
+        let email: Email = Email(
+            messageID: parsed.messageID,
+            subject: parsed.subject,
+            uid: uid,
+            mailboxName: inbox.name,
+            id: uidl
+        )
+        await cache(rawMessage, for: email, in: store)
+    }
+
+    private func cache(_ rawMessage: Data, for email: Email, in store: MailStore) async {
+        guard (try? await store.saveRawMessage(rawMessage, for: email)) != nil else {
+            return
+        }
+        let parsed: Email? = Email(rawMessage: rawMessage, uid: email.id, mailboxName: email.mailboxName ?? "INBOX")
+        try? await store.indexBody(
+            subject: parsed?.subject ?? email.subject,
+            text: MailSync.indexedText(text: parsed?.body?.text, html: parsed?.body?.html(.none)),
+            for: ContentKey.forEmail(email)
+        )
     }
 }
 
@@ -951,6 +1037,33 @@ extension Account {
     }
 
     private static let mailboxCaches: Mutex<[UUID: MailboxCache]> = Mutex([:])
+}
+
+/// Extends `Account` with the on-device store of synced mail.
+extension Account {
+    /// The account's mail store, shared by every caller for the account.
+    ///
+    /// - Throws: An error if the store's database cannot be opened.
+    /// - Returns: The account's local mail store.
+    public var mailStore: MailStore {
+        get throws {
+            try Self.mailStores.withLock { stores in
+                if let store: MailStore = stores[id] {
+                    return store
+                }
+                let store: MailStore = try MailStore(accountID: id)
+                stores[id] = store
+                return store
+            }
+        }
+    }
+
+    /// Replace the mail store for an account. Used by tests to point the store at a temporary directory.
+    static func setMailStore(_ store: MailStore, for id: UUID) {
+        Self.mailStores.withLock { $0[id] = store }
+    }
+
+    private static let mailStores: Mutex<[UUID: MailStore]> = Mutex([:])
 }
 
 /// Private extension providing DNS-based checks for fastmail domains.
