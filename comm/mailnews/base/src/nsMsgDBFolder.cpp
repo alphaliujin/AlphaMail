@@ -2120,8 +2120,7 @@ nsMsgDBFolder::CallFilterPlugins(bool* aFiltersRun) {
   //
 
   bool filterForJunk = true;
-  if (serverType.EqualsLiteral("rss") ||
-      (mFlags &
+  if ((mFlags &
            (nsMsgFolderFlags::SpecialUse | nsMsgFolderFlags::ImapPublic |
             nsMsgFolderFlags::Newsgroup | nsMsgFolderFlags::ImapOtherUser) &&
        !(mFlags & nsMsgFolderFlags::Inbox)))

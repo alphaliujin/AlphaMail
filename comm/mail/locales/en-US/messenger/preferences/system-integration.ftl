@@ -19,9 +19,6 @@ checkbox-email-label =
 checkbox-newsgroups-label =
     .label = Newsgroups
     .tooltiptext = { unset-default-tooltip }
-checkbox-feeds-label =
-    .label = Feeds
-    .tooltiptext = { unset-default-tooltip }
 # Note: "net.thunderbird://" must not be translated.
 checkbox-net-thunderbird-url-label =
     .label = Custom Thunderbird links (net.thunderbird://)

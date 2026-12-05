@@ -2342,7 +2342,7 @@ export class MessageQuery {
         );
       }
       const nntpAccounts = (queryAccounts ?? allAccounts).filter(
-        account => account.incomingServer.type == "nntp"
+        account => account.incomingServer?.type == "nntp"
       );
       for (const account of nntpAccounts) {
         const msgHdr = await retrieveMessageFromServer(

@@ -85,7 +85,7 @@ NewsAutoCompleteSearch.prototype = {
    */
   _findServer(accountKey) {
     const account = MailServices.accounts.getAccount(accountKey);
-    if (account.incomingServer.type == "nntp") {
+    if (account.incomingServer?.type == "nntp") {
       return account.incomingServer;
     }
     return null;

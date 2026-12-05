@@ -68,14 +68,13 @@ RFC5322 form. As long as they do that, we don't care how they store things
 locally.
 
 ```{note}
-Other protocols could use a wire format other than RFC 5322 (e.g. JMAP uses JSON
-and RSS uses atom or XML). But we come from an email-centric viewpoint and
-RFC5322 is used for local storage and display. So non-RFC 5322 messages need to
-be converted (forcibly coerced!) into RFC 5322.
+Other protocols could use a wire format other than RFC 5322 (e.g. JMAP uses JSON). But we come
+from an email-centric viewpoint and RFC5322 is used for local storage and display. So
+non-RFC 5322 messages need to be converted (forcibly coerced!) into RFC 5322.
 ```
 
 Our .msf database files are also used for the other folder types: local folders,
-NNTP, rss, etc. The database "schema" is largely the same, although the various
+NNTP, etc. The database "schema" is largely the same, although the various
 different folder types do poke a few protocol-specific values in here and there.
 And there's a few annoying cases where the same fields have slightly different
 meanings to different protocols (eg

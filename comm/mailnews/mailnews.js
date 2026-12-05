@@ -91,7 +91,7 @@ pref("mailnews.headers.extraAddonHeaders", "");
 // sort_type is an int value reflecting nsMsgViewSortType values
 //   as defined in nsIMsgDBView.idl (byDate = 18, byId = 21 etc.)
 
-// for Mail/RSS/... (nsMsgDatabase)
+// for Mail (nsMsgDatabase)
 pref("mailnews.default_sort_order", 2);
 pref("mailnews.default_sort_type", 18);
 // for News (nsNewsDatabase)
@@ -107,7 +107,7 @@ pref("mailnews.sort_threads_by_root", false);
 // both flags are int values reflecting nsMsgViewFlagsType values
 // as defined in nsIMsgDBView.idl (kNone = 0, kThreadedDisplay = 1 etc.)
 
-// for Mail/RSS/... (nsMsgDatabase)
+// for Mail (nsMsgDatabase)
 pref("mailnews.default_view_flags", 1);
 // for News (nsNewsDatabase)
 pref("mailnews.default_news_view_flags", 1);
@@ -702,27 +702,6 @@ pref("mail.send_struct", false);
 // Whether the View > Message body as > All body parts menu item is available
 pref("mailnews.display.show_all_body_parts_menu", false);
 
-// Feed message display (summary or web page), on select.
-// 0 - global override, load web page
-// 1 - global override, load summary
-// 2 - use default feed folder setting from Subscribe dialog; if no setting default to 1
-pref("rss.show.summary", 1);
-
-// Feed message display (summary or web page), on open.
-// Action on double click or enter in threadpane for a feed message.
-// 0 - open content-base url in new window
-// 1 - open summary in new window
-// 2 - toggle load summary and content-base url in message pane
-// 3 - load content-base url in browser
-pref("rss.show.content-base", 0);
-
-// Feed auto updates / "Pause Updates"
-// true  = If updating a feed results in an error code, disable the feed until next manual check or application restart.
-// false = Keep feed automatic updates scheduled, even if the feed source responds with an error code.
-pref("rss.disable_feeds_on_update_failure", true);
-
-pref("feeds.loglevel", "Warn");
-
 // 0=default as attachment
 // 1=forward as quoted (mapped to 2 in mozilla)
 // 2=forward as inline with attachments, (obsolete 4.x value)
@@ -841,12 +820,6 @@ pref("mail.biff.use_new_count_in_badge", false);
 #ifdef XP_WIN
 pref("mail.biff.use_new_count_in_badge", true);
 #endif
-
-// For feed account serverType=rss sound on biff.
-// Allow for a different sound to be played for new feed articles.
-pref("mail.feed.play_sound", false);
-pref("mail.feed.play_sound.type", 0);
-pref("mail.feed.play_sound.url", "");
 
 // Content disposition for attachments (except binary files and vcards).
 //   0= Content-Disposition: inline

@@ -47,11 +47,6 @@ appmenu-new-email-account =
   .label = Email
   .accesskey = E
 
-
-appmenu-new-feed =
-  .label = Feed
-  .accesskey = F
-
 appmenu-new-newsgroup =
   .label = Newsgroup
   .accesskey = N

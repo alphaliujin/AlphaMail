@@ -163,7 +163,6 @@ function InitDialogWithVirtualFolder(aVirtualFolder) {
     Templates: styles.getPropertyValue("--folder-color-template"),
     Junk: styles.getPropertyValue("--folder-color-spam"),
     Virtual: styles.getPropertyValue("--folder-color-folder-filter"),
-    RSS: styles.getPropertyValue("--folder-color-rss"),
     Newsgroup: styles.getPropertyValue("--folder-color-newsletter"),
   };
   gDefaultColor = styles.getPropertyValue("--folder-color-folder");

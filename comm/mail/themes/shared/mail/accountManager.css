@@ -102,11 +102,6 @@ body {
       background-image: var(--icon-mail-secure);
     }
 
-    &.serverType-feeds .icon,
-    &.serverType-rss .icon {
-      background-image: var(--icon-rss);
-    }
-
     &.serverType-news .icon {
       background-image: var(--icon-newsletter);
     }

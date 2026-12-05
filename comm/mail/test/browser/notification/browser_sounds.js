@@ -37,9 +37,6 @@ add_setup(async function () {
       ["mail.biff.play_sound"],
       ["mail.biff.play_sound.type"],
       ["mail.biff.play_sound.url"],
-      ["mail.feed.play_sound"],
-      ["mail.feed.play_sound.type"],
-      ["mail.feed.play_sound.url"],
     ],
   });
 
@@ -67,9 +64,6 @@ add_task(async function testPlaySoundDirectly() {
       ["mail.biff.play_sound", true],
       ["mail.biff.play_sound.type", 0],
       ["mail.biff.play_sound.url", bell],
-      ["mail.feed.play_sound", true],
-      ["mail.feed.play_sound.type", 0],
-      ["mail.feed.play_sound.url", complete],
     ],
   });
 
@@ -91,27 +85,6 @@ add_task(async function testPlaySoundDirectly() {
   promise = promiseCustomSoundPlayed(bell);
   MailNotificationManager.playSound(
     Services.prefs.getBranch("mail.biff.play_sound")
-  );
-  await promise;
-  await SpecialPowers.popPrefEnv();
-
-  // RSS notification, system sound. Checks we're not playing the biff sound
-  // by mistake.
-
-  promise = promiseSystemSoundPlayed();
-  MailNotificationManager.playSound(
-    Services.prefs.getBranch("mail.feed.play_sound")
-  );
-  await promise;
-
-  // RSS notification, custom sound. Checks we're not playing the biff sound
-  // by mistake.
-  await SpecialPowers.pushPrefEnv({
-    set: [["mail.feed.play_sound.type", 1]],
-  });
-  promise = promiseCustomSoundPlayed(complete);
-  MailNotificationManager.playSound(
-    Services.prefs.getBranch("mail.feed.play_sound")
   );
   await promise;
   await SpecialPowers.popPrefEnv();

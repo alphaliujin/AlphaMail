@@ -11,13 +11,14 @@ var { ExtensionError } = ExtensionUtils;
 
 /**
  * Return all mail accounts, which are supported by Thunderbird's WebExtension APIs.
- * This excludes orphaned chat accounts and the preliminary EWS accounts.
+ * This excludes orphaned chat accounts, accounts without a loadable server, and
+ * the preliminary EWS accounts.
  *
  * @returns {nsIMsgAccount[]}
  */
 export function getMailAccounts() {
   return MailServices.accounts.accounts.filter(
-    account => account.incomingServer.type != "im"
+    account => account.incomingServer && account.incomingServer.type != "im"
   );
 }
 
@@ -50,7 +51,7 @@ export class AccountManager {
       return this.extension.manifestVersion < 3 ? "none" : "local";
     }
 
-    if (["imap", "pop3", "nntp", "rss", "ews"].includes(type)) {
+    if (["imap", "pop3", "nntp", "ews"].includes(type)) {
       return type;
     }
 
@@ -74,6 +75,9 @@ export class AccountManager {
     account = account.QueryInterface(Ci.nsIMsgAccount);
 
     const server = account.incomingServer;
+    if (!server) {
+      return null;
+    }
     const type = this.getType(server);
     // If the type is not supported by the API (i.e. "im"), bail out.
     if (!type) {
@@ -326,6 +330,9 @@ export function folderPathToURI(accountId, path) {
     return null;
   }
   const server = account.incomingServer;
+  if (!server) {
+    return null;
+  }
   const rootURI = server.rootFolder.URI;
   if (path == "/") {
     return rootURI;

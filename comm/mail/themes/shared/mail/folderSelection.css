@@ -66,10 +66,6 @@ tbody[is="tree-view-table-body"] {
     content: var(--icon-globe-secure);
   }
 
-  & tr[data-properties~="server-type-rss"] img.icon {
-    content: var(--icon-rss);
-  }
-
   & tr[data-properties~="folder-type-archive"] img.icon {
     content: var(--icon-archive);
   }
@@ -132,7 +128,6 @@ tbody[is="tree-view-table-body"] {
       [data-properties~="server-type-ews"],
       [data-properties~="server-type-graph"],
       [data-properties~="server-type-nntp"],
-      [data-properties~="server-type-rss"],
       [data-properties~="server-type-none"]
     ) {
     font-weight: bold;

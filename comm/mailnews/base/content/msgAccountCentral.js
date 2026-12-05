@@ -93,9 +93,6 @@ function updateAccountCentralUI() {
     exceptions.push(e);
   }
 
-  // Is this a RSS account?
-  const isRssAccount = gSelectedServer?.type == "rss";
-
   // Is this an NNTP account?
   const isNNTPAccount = gSelectedServer?.type == "nntp";
 
@@ -118,11 +115,6 @@ function updateAccountCentralUI() {
   document
     .getElementById("nntpSubscriptionButton")
     .toggleAttribute("hidden", !isNNTPAccount);
-
-  // It can subscribe to an RSS feed.
-  document
-    .getElementById("rssSubscriptionButton")
-    .toggleAttribute("hidden", !isRssAccount);
 
   // It can search messages.
   let canSearchMessages = false;
@@ -174,7 +166,7 @@ function getReadMessagesFolder() {
   if (folder) {
     return folder;
   }
-  // For feeds and nntp, show the first non-trash folder. Don't use Outbox.
+  // For nntp, show the first non-trash folder. Don't use Outbox.
   return gSelectedServer.rootFolder.descendants.find(
     f =>
       !(f.flags & Ci.nsMsgFolderFlags.Trash) &&

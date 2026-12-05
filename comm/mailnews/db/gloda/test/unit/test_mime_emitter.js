@@ -80,8 +80,7 @@ var tachNoFilename = {
 
 // This is an external attachment, i.e. a mime part that basically says "go find
 // the attachment on disk, assuming it still exists, here's the path to the file
-// on disk". It turns out feed enclosures are presented in the exact same way,
-// so this covers this case as well.
+// on disk.
 var tachExternal = {
   body:
     "You deleted an attachment from this message. The original MIME headers for the attachment were:\n" +

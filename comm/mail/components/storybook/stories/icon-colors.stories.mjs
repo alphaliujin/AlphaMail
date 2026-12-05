@@ -62,11 +62,6 @@ const FolderIconsTemplate = () =>
         color: var(--folder-color-newsletter);
       }
 
-      .rss {
-        content: var(--icon-rss);
-        color: var(--folder-color-rss);
-      }
-
       .outbox {
         content: var(--icon-outbox);
         color: var(--folder-color-outbox);
@@ -82,11 +77,6 @@ const FolderIconsTemplate = () =>
         color: var(--folder-color-folder-filter);
       }
 
-      .folder-rss {
-        content: var(--icon-folder-rss);
-        color: var(--folder-color-folder-rss);
-      }
-
       .folder-warning {
         content: var(--icon-warning);
         color: var(--folder-color-warning);
@@ -100,11 +90,9 @@ const FolderIconsTemplate = () =>
     <img class="trash" />
     <img class="template" />
     <img class="newsletter" />
-    <img class="rss" />
     <img class="outbox" />
     <img class="folder" />
     <img class="folder-filter" />
-    <img class="folder-rss" />
     <img class="folder-warning" />`;
 
 export const FolderIconColors = FolderIconsTemplate.bind({});

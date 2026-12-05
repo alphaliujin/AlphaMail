@@ -7,7 +7,7 @@
  * plugins, etc. This is the class used to determine what elements in a message
  * should be loaded.
  *
- * nsMsgCookiePolicy enforces our cookie policy for mail and RSS messages.
+ * nsMsgCookiePolicy enforces our cookie policy for mail messages.
  ******************************************************************************/
 
 #ifndef COMM_MAILNEWS_BASE_SRC_NSMSGCONTENTPOLICY_H_
@@ -56,7 +56,6 @@ class nsMsgContentPolicy : public nsIContentPolicy,
 
   uint32_t GetRemoteContentPermissionForSender(nsIMsgDBHdr* msgHdr);
   int16_t ShouldAcceptRemoteContentForMsgHdr(nsIMsgDBHdr* aMsgHdr,
-                                             nsIURI* aRequestingLocation,
                                              nsIURI* aContentLocation);
   already_AddRefed<nsIMsgDBHdr> GetPotentialMsgHdr(nsIURI* aRequestingLocation);
   void ComposeShouldLoad(nsIMsgCompose* aMsgCompose,

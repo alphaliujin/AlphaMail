@@ -2,11 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/* import-globals-from ../../../mailnews/extensions/newsblog/newsblogOverlay.js */
 /* import-globals-from ../../../mailnews/search/content/searchTerm.js */
 /* import-globals-from globalOverlay.js */
 
-/* globals messageFlavorDataProvider */ // From messenger.js
+/* globals MailServices, messageFlavorDataProvider */ // From messenger.js
 
 "use strict";
 
@@ -411,15 +410,6 @@ FolderDisplayWidget.prototype = {
       maxObj = {};
     treeSelection.getRangeAt(0, minObj, maxObj);
     return this.view.dbView.getMsgHdrAt(minObj.value);
-  },
-
-  /**
-   * @returns {boolean} true if there is a selected message and it's an RSS feed message;
-   *  a feed message does not have to be in an rss account folder if stored in
-   *  Tb15 and later.
-   */
-  get selectedMessageIsFeed() {
-    return FeedUtils.isFeedMessage(this.selectedMessage);
   },
 
   /**
@@ -1221,32 +1211,6 @@ function saveAsVirtualFolder() {
 }
 
 function MsgOpenSelectedMessages() {
-  // Toggle message body (feed summary) and content-base url in message pane or
-  // load in browser, per pref, otherwise open summary or web page in new window
-  // or tab, per that pref.
-  if (
-    gFolderDisplay.treeSelection &&
-    gFolderDisplay.treeSelection.count == 1 &&
-    gFolderDisplay.selectedMessageIsFeed
-  ) {
-    const msgHdr = gFolderDisplay.selectedMessage;
-    if (
-      document.documentElement.getAttribute("windowtype") == "mail:3pane" &&
-      FeedMessageHandler.onOpenPref ==
-        FeedMessageHandler.kOpenToggleInMessagePane
-    ) {
-      const showSummary = FeedMessageHandler.shouldShowSummary(msgHdr, true);
-      FeedMessageHandler.setContent(msgHdr, showSummary);
-      return;
-    }
-    if (
-      FeedMessageHandler.onOpenPref == FeedMessageHandler.kOpenLoadInBrowser
-    ) {
-      setTimeout(FeedMessageHandler.loadWebPage, 20, msgHdr, { browser: true });
-      return;
-    }
-  }
-
   // This is somewhat evil. If we're in a 3pane window, we'd have a tabmail
   // element and would pass it in here, ensuring that if we open tabs, we use
   // this tabmail to open them. If we aren't, then we wouldn't, so

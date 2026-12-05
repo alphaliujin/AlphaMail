@@ -56,7 +56,7 @@ add_task(async function testContentScriptInMessagePane() {
   });
   await extension.startup();
 
-  // This is what FeedMessageHandler.loadWebPage() does for "Full Web Page".
+  // Load the test page in the message pane.
   MailE10SUtils.loadAboutBlank(messagePaneBrowser);
   MailE10SUtils.loadURI(messagePaneBrowser, CONTENT_PAGE);
   await awaitBrowserLoaded(messagePaneBrowser, CONTENT_PAGE);

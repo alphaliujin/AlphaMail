@@ -156,11 +156,6 @@
 #endif
 #endif
 
-; Optional RSS extension
-[newsblog]
-@RESPATH@/chrome/newsblog@JAREXT@
-@RESPATH@/chrome/newsblog.manifest
-
 [mail]
 #ifndef XP_UNIX
 @BINPATH@/@MOZ_APP_NAME@.exe

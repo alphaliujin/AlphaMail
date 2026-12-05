@@ -1247,12 +1247,15 @@ function reportAccountTypes() {
     nntp: 0,
     exchange: 0,
     ews: 0,
-    rss: 0,
   };
 
   const accountsByOauthProviders = new Map(); // issuer -> count
   for (const account of lazy.MailServices.accounts.accounts) {
     const incomingServer = account.incomingServer;
+    if (!incomingServer) {
+      // Accounts whose server type is no longer available.
+      continue;
+    }
 
     let type = incomingServer.type;
     if (type == "none") {
@@ -1684,7 +1687,7 @@ function reportExchangeAccounts(type) {
   // Filter out non-EWS servers, and return early if there aren't any.
   const servers = lazy.MailServices.accounts.accounts
     .map(a => a.incomingServer)
-    .filter(s => s.type == type);
+    .filter(s => s?.type == type);
   if (!servers) {
     return;
   }

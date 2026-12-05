@@ -1123,7 +1123,7 @@ export class AttachmentInfo {
     }
 
     if (this.message && this.message.flags & Ci.nsMsgMessageFlags.FeedMsg) {
-      // Feed enclosures allow only http.
+      // Legacy feed messages allow only http enclosures.
       return /^https?:/i.test(this.url);
     }
 

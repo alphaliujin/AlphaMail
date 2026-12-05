@@ -800,10 +800,6 @@ header {
   background-image: var(--icon-address-book-lg);
 }
 
-#feedButton::before {
-  background-image: var(--icon-rss);
-}
-
 #newsgroupButton::before {
   background-image: var(--icon-newsletter);
 }

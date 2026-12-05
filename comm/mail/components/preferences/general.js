@@ -686,7 +686,7 @@ var gGeneralPane = {
 
   /**
    * Checks whether Thunderbird is currently registered with the operating
-   * system as the default app for mail, rss and news.  If Thunderbird is not
+   * system as the default app for mail and news.  If Thunderbird is not
    * currently the default app, the user is given the option of making it the
    * default for each type; otherwise, the user is informed that Thunderbird is
    * already the default.
@@ -2515,8 +2515,8 @@ class HandlerInfoWrapper {
    */
   get actionDescription() {
     // alwaysAskBeforeHandling overrides the preferred action, so if that flag
-    // is set, then describe that behavior instead.  For most types, this is
-    // the "alwaysAsk" string, but for the feed type we show something special.
+    // is set, then describe that behavior instead. For most types, this is the
+    // "alwaysAsk" string.
     if (this.alwaysAskBeforeHandling) {
       return PreferencesL10n.formatValueSync("applications-always-ask");
     }

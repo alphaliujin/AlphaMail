@@ -136,8 +136,6 @@ class Tokenizer : public TokenHash {
   bool mCustomHeaderTokenization;  // Are there any preference-set tokenization
                                    // customizations?
   uint32_t mMaxLengthForToken;     // maximum length of a token
-  // should we convert iframe to div during tokenization?
-  bool mIframeToDiv;
 
  private:
   void tokenize_ascii_word(char* word);

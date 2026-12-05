@@ -206,16 +206,7 @@ Tokenizer::Tokenizer()
       mBodyDelimiters(kBayesianFilterTokenDelimiters),
       mHeaderDelimiters(kBayesianFilterTokenDelimiters),
       mCustomHeaderTokenization(false),
-      mMaxLengthForToken(kMaxLengthForToken),
-      mIframeToDiv(false) {
-  /*
-   * RSS feeds store their summary as alternate content of an iframe. But due
-   * to bug 365953, this is not seen by the serializer. As a workaround, allow
-   * the tokenizer to replace the iframe with div for tokenization.
-   */
-  mIframeToDiv =
-      Preferences::GetBool("mailnews.bayesian_spam_filter.iframe_to_div");
-
+      mMaxLengthForToken(kMaxLengthForToken) {
   /*
    * the list of delimiters used to tokenize the message and body
    * defaults to the value in kBayesianFilterTokenDelimiters, but may be
@@ -807,17 +798,6 @@ void Tokenizer::tokenize(const char* aText) {
   // spoke the same language here..
   nsString text = NS_ConvertUTF8toUTF16(aText);
   nsString strippedUCS2;
-
-  // RSS feeds store their summary information as an iframe. But due to
-  // bug 365953, we can't see those in the plaintext serializer. As a
-  // workaround, allow an option to replace iframe with div in the message
-  // text. We disable by default, since most people won't be applying bayes
-  // to RSS
-
-  if (mIframeToDiv) {
-    text.ReplaceSubstring(u"<iframe"_ns, u"<div"_ns);
-    text.ReplaceSubstring(u"/iframe>"_ns, u"/div>"_ns);
-  }
 
   stripHTML(text, strippedUCS2);
 

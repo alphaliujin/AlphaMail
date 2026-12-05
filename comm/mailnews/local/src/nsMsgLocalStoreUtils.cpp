@@ -59,7 +59,7 @@ bool nsMsgLocalStoreUtils::nsShouldIgnoreFile(nsIFile* path) {
       StringEndsWith(name, u".toc"_ns))
     return true;
 
-  // ignore RSS data source files (see FeedUtils.sys.mjs)
+  // ignore legacy RSS data source files from removed feed accounts
   if (name.LowerCaseEqualsLiteral("feeds.json") ||
       name.LowerCaseEqualsLiteral("feeds.json.tmp") ||
       name.LowerCaseEqualsLiteral("feeds.json.backup") ||

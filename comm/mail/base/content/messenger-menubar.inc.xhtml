@@ -45,10 +45,6 @@
                     data-l10n-id="file-new-addressbook"
                     oncommand="openAccountHubABDialog();"/>
 #endif
-          <menuitem id="newFeedAccountMenuItem"
-                    label="&newFeedAccountCmd.label;"
-                    accesskey="&newFeedAccountCmd.accesskey;"
-                    oncommand="AddFeedAccount();"/>
           <menuitem id="newNewsgroupAccountMenuItem"
                     data-l10n-id="file-new-newsgroup-account"
                     oncommand="openNewsgroupAccountWizard();"/>
@@ -643,50 +639,6 @@
                     accesskey="&bodyAllParts.accesskey;" oncommand="MsgBodyAllParts()"/>
         </menupopup>
       </menu>
-      <menu id="viewFeedSummary"
-            label="&bodyMenuFeed.label;"
-            accesskey="&bodyMenuFeed.accesskey;">
-        <menupopup id="viewFeedSummaryPopupMenu"
-                    onpopupshowing="InitViewBodyMenu()">
-          <menuitem id="bodyFeedGlobalWebPage"
-                    type="radio"
-                    name="viewFeedSummaryGroup"
-                    label="&viewFeedWebPage.label;"
-                    accesskey="&viewFeedWebPage.accesskey;"
-                    oncommand="FeedMessageHandler.onSelectPref = 0"/>
-          <menuitem id="bodyFeedGlobalSummary"
-                    type="radio"
-                    name="viewFeedSummaryGroup"
-                    label="&viewFeedSummary.label;"
-                    accesskey="&viewFeedSummary.accesskey;"
-                    oncommand="FeedMessageHandler.onSelectPref = 1"/>
-          <menuitem id="bodyFeedPerFolderPref"
-                    type="radio"
-                    name="viewFeedSummaryGroup"
-                    label="&viewFeedSummaryFeedPropsPref.label;"
-                    accesskey="&viewFeedSummaryFeedPropsPref.accesskey;"
-                    oncommand="FeedMessageHandler.onSelectPref = 2"/>
-          <menuseparator id="viewFeedSummarySeparator"/>
-          <menuitem id="bodyFeedSummaryAllowHTML"
-                    type="radio"
-                    name="viewFeedBodyHTMLGroup"
-                    label="&bodyAllowHTML.label;"
-                    accesskey="&bodyAllowHTML.accesskey;"
-                    oncommand="MsgBodyAllowHTML()"/>
-          <menuitem id="bodyFeedSummarySanitized"
-                    type="radio"
-                    name="viewFeedBodyHTMLGroup"
-                    label="&bodySanitized.label;"
-                    accesskey="&bodySanitized.accesskey;"
-                    oncommand="MsgBodySanitized()"/>
-          <menuitem id="bodyFeedSummaryAsPlaintext"
-                    type="radio"
-                    name="viewFeedBodyHTMLGroup"
-                    label="&bodyAsPlaintext.label;"
-                    accesskey="&bodyAsPlaintext.accesskey;"
-                    oncommand="MsgBodyAsPlaintext()"/>
-        </menupopup>
-      </menu>
       <menuitem id="viewAttachmentsInlineMenuitem" label="&viewAttachmentsInlineCmd.label;" accesskey="&viewAttachmentsInlineCmd.accesskey;"
         oncommand="ToggleInlineAttachment(event.target)" type="checkbox" checked=""/>
       <menuseparator id="viewAfterAttachmentsSeparator"/>
@@ -850,30 +802,6 @@
                   accesskey="&openInConversationCmd.accesskey;"
                   key="key_openConversation"/>
 #endif
-        <menu id="openFeedMessage"
-              label="&openFeedMessage1.label;"
-              accesskey="&openFeedMessage1.accesskey;">
-          <menupopup id="menu_openFeedMessage">
-            <menuitem id="menu_openFeedWebPage"
-                      type="radio"
-                      name="openFeedGroup"
-                      label="&openFeedWebPage.label;"
-                      accesskey="&openFeedWebPage.accesskey;"
-                      oncommand="FeedMessageHandler.onOpenPref = 0"/>
-            <menuitem id="menu_openFeedSummary"
-                      type="radio"
-                      name="openFeedGroup"
-                      label="&openFeedSummary.label;"
-                      accesskey="&openFeedSummary.accesskey;"
-                      oncommand="FeedMessageHandler.onOpenPref = 1"/>
-            <menuitem id="menu_openFeedWebPageInMessagePane"
-                      type="radio"
-                      name="openFeedGroup"
-                      label="&openFeedWebPageInMP.label;"
-                      accesskey="&openFeedWebPageInMP.accesskey;"
-                      oncommand="FeedMessageHandler.onOpenPref = 2"/>
-          </menupopup>
-        </menu>
 #ifdef MAIN_WINDOW
         <menuseparator id="messageAfterOpenMsgSeparator"/>
 #endif

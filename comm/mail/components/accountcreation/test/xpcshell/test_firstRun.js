@@ -15,9 +15,6 @@ const { MailServices } = ChromeUtils.importESModule(
 const { AddrBookCard } = ChromeUtils.importESModule(
   "resource:///modules/AddrBookCard.sys.mjs"
 );
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { SmartMailboxUtils } = ChromeUtils.importESModule(
   "resource:///modules/SmartMailboxUtils.sys.mjs"
 );
@@ -76,14 +73,6 @@ add_task(function testNotFirstRunWithMailAccount() {
 
   MailServices.accounts.removeAccount(account, true);
   MailServices.outgoingServer.deleteServer(outgoing);
-});
-
-add_task(function testNotFirstRunWithFeedAccount() {
-  const account = FeedUtils.createRssAccount("firstRun");
-
-  Assert.ok(!isFirstRun(), "Should indicate not first run with a feed account");
-
-  MailServices.accounts.removeAccount(account, true);
 });
 
 add_task(function testFirstRunWithOnlyHiddenAccounts() {

@@ -912,10 +912,6 @@ menulist {
   list-style-image: var(--icon-new-address-book);
 }
 
-#appmenu_newFeedAccountMenuItem {
-  list-style-image: var(--icon-rss);
-}
-
 #appmenu_newNewsgroupAccountMenuItem {
   list-style-image: var(--icon-newsletter);
 }

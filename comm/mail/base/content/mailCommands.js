@@ -4,13 +4,10 @@
 
 /* import-globals-from utilityOverlay.js */
 
-/* globals openComposeWindowForRSSArticle */ // From newsblogOverlay.js
-
 var { MailServices } = ChromeUtils.importESModule(
   "resource:///modules/MailServices.sys.mjs"
 );
 ChromeUtils.defineESModuleGetters(this, {
-  FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
   MailUtils: "resource:///modules/MailUtils.sys.mjs",
   MessageSaver: "moz-src:///comm/mail/modules/MessageSaver.sys.mjs",
   MsgHdrToMimeMessage: "resource:///modules/gloda/MimeMessage.sys.mjs",
@@ -303,151 +300,136 @@ async function ComposeMessage(
           }
         }
 
-        if (FeedUtils.isFeedMessage(hdr)) {
-          // Do not use the header derived identity for feeds, pass on only a
-          // possible server identity from above.
-          openComposeWindowForRSSArticle(
+        // Replies come here.
+
+        let useCatchAll = false;
+        // Check if we are using catchAll on any identity. If current
+        // folder has some customIdentity set, ignore catchAll settings.
+        // CatchAll is not applicable to news (and doesn't work, bug 545365).
+        if (
+          hdr.folder &&
+          hdr.folder.server.type != "nntp" &&
+          !hdr.folder.customIdentity
+        ) {
+          useCatchAll = MailServices.accounts.allIdentities.some(
+            id => id.catchAll
+          );
+        }
+
+        if (useCatchAll) {
+          // If we use catchAll, we need to get all headers.
+          // MsgHdr retrieval is asynchronous, do everything in the callback.
+          MsgHdrToMimeMessage(
+            hdr,
+            null,
+            function (msgHdr, mimeMsg) {
+              const catchAllHeaders = Services.prefs
+                .getStringPref("mail.compose.catchAllHeaders")
+                .split(",")
+                .map(header => header.toLowerCase().trim());
+              // Collect catchAll hints from given headers.
+              let collectedHeaderAddresses = "";
+              for (const header of catchAllHeaders) {
+                if (mimeMsg.has(header)) {
+                  for (const mimeMsgHeader of mimeMsg.headers[header]) {
+                    collectedHeaderAddresses +=
+                      MailServices.headerParser
+                        .parseEncodedHeaderW(mimeMsgHeader)
+                        .toString() + ",";
+                  }
+                }
+              }
+
+              let [hdrIdentity, matchingHint] = MailUtils.getIdentityForHeader(
+                msgHdr,
+                type,
+                collectedHeaderAddresses
+              );
+
+              // The found identity might have no catchAll enabled.
+              if (hdrIdentity.catchAll && matchingHint) {
+                // If name is not set in matchingHint, search through other hints.
+                if (matchingHint.email && !matchingHint.name) {
+                  const hints =
+                    MailServices.headerParser.makeFromDisplayAddress(
+                      msgHdr.recipients +
+                        "," +
+                        msgHdr.ccList +
+                        "," +
+                        collectedHeaderAddresses
+                    );
+                  for (const hint of hints) {
+                    if (
+                      hint.name &&
+                      hint.email.toLowerCase() ==
+                        matchingHint.email.toLowerCase()
+                    ) {
+                      matchingHint =
+                        MailServices.headerParser.makeMailboxObject(
+                          hint.name,
+                          matchingHint.email
+                        );
+                      break;
+                    }
+                  }
+                }
+              } else {
+                matchingHint = MailServices.headerParser.makeMailboxObject(
+                  "",
+                  ""
+                );
+              }
+
+              // Now open compose window and use matching hint as reply sender.
+              MailServices.compose.OpenComposeWindow(
+                null,
+                msgHdr,
+                messageUri,
+                type,
+                format,
+                hdrIdentity,
+                matchingHint.toString(),
+                true,
+                selection,
+                autodetectCharset
+              );
+            },
+            true,
+            { saneBodySize: true }
+          );
+        } else {
+          let bestIdentity = null;
+          if (!identity && currentHeaderData?.newsgroups) {
+            // This appears to be a standalone newsgroup message opened from
+            // a file or 'news:' URI. Try to get the identity of the first
+            // NNTP account.
+            const server = MailServices.accounts.accounts.find(
+              account => account.incomingServer?.type == "nntp"
+            )?.incomingServer;
+            if (server) {
+              [bestIdentity] = MailUtils.getIdentityForServer(server);
+            }
+          }
+          if (!bestIdentity) {
+            // Fall back to traditional behavior.
+            [bestIdentity] = MailUtils.getIdentityForHeader(
+              hdr,
+              type,
+              findDeliveredToIdentityEmail(hdr)
+            );
+          }
+          MailServices.compose.OpenComposeWindow(
             null,
             hdr,
             messageUri,
             type,
             format,
-            identity,
-            true
+            bestIdentity,
+            null,
+            true,
+            selection,
+            autodetectCharset
           );
-        } else {
-          // Replies come here.
-
-          let useCatchAll = false;
-          // Check if we are using catchAll on any identity. If current
-          // folder has some customIdentity set, ignore catchAll settings.
-          // CatchAll is not applicable to news (and doesn't work, bug 545365).
-          if (
-            hdr.folder &&
-            hdr.folder.server.type != "nntp" &&
-            !hdr.folder.customIdentity
-          ) {
-            useCatchAll = MailServices.accounts.allIdentities.some(
-              id => id.catchAll
-            );
-          }
-
-          if (useCatchAll) {
-            // If we use catchAll, we need to get all headers.
-            // MsgHdr retrieval is asynchronous, do everything in the callback.
-            MsgHdrToMimeMessage(
-              hdr,
-              null,
-              function (msgHdr, mimeMsg) {
-                const catchAllHeaders = Services.prefs
-                  .getStringPref("mail.compose.catchAllHeaders")
-                  .split(",")
-                  .map(header => header.toLowerCase().trim());
-                // Collect catchAll hints from given headers.
-                let collectedHeaderAddresses = "";
-                for (const header of catchAllHeaders) {
-                  if (mimeMsg.has(header)) {
-                    for (const mimeMsgHeader of mimeMsg.headers[header]) {
-                      collectedHeaderAddresses +=
-                        MailServices.headerParser
-                          .parseEncodedHeaderW(mimeMsgHeader)
-                          .toString() + ",";
-                    }
-                  }
-                }
-
-                let [hdrIdentity, matchingHint] =
-                  MailUtils.getIdentityForHeader(
-                    msgHdr,
-                    type,
-                    collectedHeaderAddresses
-                  );
-
-                // The found identity might have no catchAll enabled.
-                if (hdrIdentity.catchAll && matchingHint) {
-                  // If name is not set in matchingHint, search through other hints.
-                  if (matchingHint.email && !matchingHint.name) {
-                    const hints =
-                      MailServices.headerParser.makeFromDisplayAddress(
-                        msgHdr.recipients +
-                          "," +
-                          msgHdr.ccList +
-                          "," +
-                          collectedHeaderAddresses
-                      );
-                    for (const hint of hints) {
-                      if (
-                        hint.name &&
-                        hint.email.toLowerCase() ==
-                          matchingHint.email.toLowerCase()
-                      ) {
-                        matchingHint =
-                          MailServices.headerParser.makeMailboxObject(
-                            hint.name,
-                            matchingHint.email
-                          );
-                        break;
-                      }
-                    }
-                  }
-                } else {
-                  matchingHint = MailServices.headerParser.makeMailboxObject(
-                    "",
-                    ""
-                  );
-                }
-
-                // Now open compose window and use matching hint as reply sender.
-                MailServices.compose.OpenComposeWindow(
-                  null,
-                  msgHdr,
-                  messageUri,
-                  type,
-                  format,
-                  hdrIdentity,
-                  matchingHint.toString(),
-                  true,
-                  selection,
-                  autodetectCharset
-                );
-              },
-              true,
-              { saneBodySize: true }
-            );
-          } else {
-            let bestIdentity = null;
-            if (!identity && currentHeaderData?.newsgroups) {
-              // This appears to be a standalone newsgroup message opened from
-              // a file or 'news:' URI. Try to get the identity of the first
-              // NNTP account.
-              const server = MailServices.accounts.accounts.find(
-                account => account.incomingServer.type == "nntp"
-              )?.incomingServer;
-              if (server) {
-                [bestIdentity] = MailUtils.getIdentityForServer(server);
-              }
-            }
-            if (!bestIdentity) {
-              // Fall back to traditional behavior.
-              [bestIdentity] = MailUtils.getIdentityForHeader(
-                hdr,
-                type,
-                findDeliveredToIdentityEmail(hdr)
-              );
-            }
-            MailServices.compose.OpenComposeWindow(
-              null,
-              hdr,
-              messageUri,
-              type,
-              format,
-              bestIdentity,
-              null,
-              true,
-              selection,
-              autodetectCharset
-            );
-          }
         }
       }
   }

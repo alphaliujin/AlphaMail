@@ -49,14 +49,6 @@
 				<string>news</string>
 			</array>
 		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>RSS / ATOM URL</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>feed</string>
-			</array>
-		</dict>
 	</array>
 	<key>NSAppleScriptEnabled</key>
 	<true/>

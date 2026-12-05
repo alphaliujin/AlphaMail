@@ -62,8 +62,8 @@ export const PhishingDetector = new (class PhishingDetector {
     }
 
     if (folder) {
-      // Ignore NNTP and RSS messages.
-      if (folder.server.type == "nntp" || folder.server.type == "rss") {
+      // Ignore NNTP messages.
+      if (folder.server.type == "nntp") {
         return false;
       }
 

@@ -23,8 +23,6 @@ UNIFIED_SOURCES += [
     "nsNoneService.cpp",
     "nsParseMailbox.cpp",
     "nsPop3Sink.cpp",
-    "nsRssIncomingServer.cpp",
-    "nsRssService.cpp",
     "StoreIndexer.cpp",
 ]
 

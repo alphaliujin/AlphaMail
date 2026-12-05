@@ -69,7 +69,6 @@ typedef enum {
 #define CLS_MAILTOURL "Thunderbird.Url.mailto"
 #define CLS_MIDURL "Thunderbird.Url.mid"
 #define CLS_NEWSURL "Thunderbird.Url.news"
-#define CLS_FEEDURL "Thunderbird.Url.feed"
 #define CLS_WEBCALURL "Thunderbird.Url.webcal"
 #define CLS_NET_THUNDERBIRDURL "Thunderbird.Url.net.thunderbird"
 #define CLS_ICS "ThunderbirdICS"
@@ -220,9 +219,6 @@ nsWindowsShellService::IsDefaultClient(bool aStartupCheck, uint16_t aApps,
     if (*aIsDefaultClient)
       IsDefaultClientVista(nsIShellService::CALENDAR, aIsDefaultClient);
   }
-  // RSS / feed protocol shell integration is not working so return true
-  // until it is fixed (bug 445823).
-  if (aApps & nsIShellService::RSS) *aIsDefaultClient &= true;
   if (aApps & nsIShellService::NET_THUNDERBIRD) {
     *aIsDefaultClient &=
         TestForDefault(gNetThunderbirdSettings,

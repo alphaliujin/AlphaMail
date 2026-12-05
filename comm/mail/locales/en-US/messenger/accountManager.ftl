@@ -12,10 +12,6 @@ account-tree-add-mail-account =
     .label = Mail Account…
     .accesskey = M
 
-account-tree-add-feed-account =
-    .label = Feed Account…
-    .accesskey = F
-
 account-tree-add-newsgroup-account =
     .label = Newsgroup Account…
     .accesskey = N

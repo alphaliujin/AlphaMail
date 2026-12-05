@@ -75,7 +75,6 @@ class AccountHubControllerClass {
     START: () => this.#viewStart(),
     MAIL: () => this.#viewEmailSetup(),
     ADDRESS_BOOK: () => this.#viewAddressBookSetup(),
-    FEED: () => this.#viewFeedSetup(),
     NNTP: () => this.#viewNNTPSetup(),
     IMPORT: () => this.#viewImportSetup(),
   };
@@ -362,13 +361,6 @@ class AccountHubControllerClass {
   async #viewAddressBookSetup() {
     await this.#loadScript("address-book");
     await this.#loadView("account-hub-address-book");
-  }
-
-  /**
-   * TODO: Show the feed setup view.
-   */
-  #viewFeedSetup() {
-    dump("Feed setup\n");
   }
 
   /**

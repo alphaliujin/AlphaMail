@@ -37,7 +37,6 @@ const helper = new ContextMenuTestHelper(undefined, {
   saveAsMenuItem: {},
   otherActionsPrint: {},
 
-
   otherActionsCopyMessageLink: {},
   otherActionsCopyNewsLink: { hidden: true },
   viewSourceMenuItem: {},
@@ -47,13 +46,6 @@ const helper = new ContextMenuTestHelper(undefined, {
   otherActionsMenu_bodySanitized: {},
   otherActionsMenu_bodyAsPlaintext: {},
   otherActionsMenu_bodyAllParts: { hidden: true },
-  otherActionsFeedBodyAs: { hidden: true },
-  otherActionsMenu_bodyFeedGlobalWebPage: {},
-  otherActionsMenu_bodyFeedGlobalSummary: {},
-  otherActionsMenu_bodyFeedPerFolderPref: {},
-  otherActionsMenu_bodyFeedSummaryAllowHTML: {},
-  otherActionsMenu_bodyFeedSummarySanitized: {},
-  otherActionsMenu_bodyFeedSummaryAsPlaintext: {},
   messageHeaderMoreMenuCustomize: {},
 });
 

@@ -4,9 +4,6 @@
 
 "use strict";
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { MailServices } = ChromeUtils.importESModule(
   "resource:///modules/MailServices.sys.mjs"
 );
@@ -118,7 +115,6 @@ add_task(async function test_getEligibleAccounts() {
     await createMailAccount("nonascii", "unüblich", "imap"),
     // Different account types
     MailServices.accounts.createLocalMailAccount(),
-    FeedUtils.createRssAccount("qrExport"),
   ];
 
   const eligibleAccounts = QRExport.getEligibleAccounts();

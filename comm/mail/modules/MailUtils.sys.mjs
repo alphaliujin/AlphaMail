@@ -974,7 +974,7 @@ export var MailUtils = {
     url.protocol = "news:";
 
     const firstNntpServer = lazy.MailServices.accounts.accounts.find(
-      account => account.incomingServer.type == "nntp"
+      account => account.incomingServer?.type == "nntp"
     )?.incomingServer;
 
     // 'news' URIs identifying a newsgroup.

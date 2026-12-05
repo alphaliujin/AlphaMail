@@ -28,16 +28,12 @@ address-book-add-label = Address Book
     .aria-label = Add address book
 addressbook-description = { -brand-short-name } lets you organize all your contacts in an address book. You can also connect to a remote address book to keep all your contacts in sync.
 
-feeds-label = Feeds
-    .aria-label = Connect to feeds
-feeds-description = { -brand-short-name } lets you connect to RSS/Atom feeds to get news and updates from all around.
-
 newsgroups-label = Newsgroups
     .aria-label = Connect to a newsgroup
 newsgroups-description = { -brand-short-name } lets you connect to all the newsgroups you want.
 
 import-title = Import from Another Program
-import-paragraph2 = { -brand-short-name } lets you import mail messages, address book entries, feed subscriptions, settings, and/or filters from other mail programs and common address book formats.
+import-paragraph2 = { -brand-short-name } lets you import mail messages, address book entries, settings, and/or filters from other mail programs and common address book formats.
 
 import-label = Import
     .aria-label = Import data from other programs
@@ -51,4 +47,3 @@ compose = Write a new message
 search = Search messages
 filter = Manage message filters
 nntp-subscription = Manage newsgroup subscriptions
-rss-subscription = Manage feed subscriptions

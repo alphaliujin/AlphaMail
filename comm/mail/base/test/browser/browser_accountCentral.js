@@ -7,9 +7,6 @@
  * selected in the folder tree.
  */
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { MockExternalProtocolService } = ChromeUtils.importESModule(
   "resource://testing-common/mailnews/MockExternalProtocolService.sys.mjs"
 );
@@ -23,19 +20,17 @@ const buttonData = {
   accountSettingsButton: true,
   readButton: ["pop3"],
   nntpSubscriptionButton: ["nntp"],
-  rssSubscriptionButton: ["rss"],
   composeButton: ["pop3"],
   searchButton: true,
   filterButton: true,
   setupEmail: true,
   setupAddressBook: true,
   setupFilelink: true,
-  setupFeeds: true,
   setupNewsgroups: true,
   importButton: true,
 };
 
-let localServer, pop3Server, nntpServer, rssServer;
+let localServer, pop3Server, nntpServer;
 
 add_setup(async function () {
   // Force the account hub address book creation until it's the only option.
@@ -66,16 +61,12 @@ add_setup(async function () {
   nntpServer = nntpAccount.incomingServer;
   nntpServer.prettyName = "Test NNTP Account";
 
-  const rssAccount = FeedUtils.createRssAccount("Test RSS Account");
-  rssServer = rssAccount.incomingServer;
-
   MockExternalProtocolService.init();
 
   registerCleanupFunction(function () {
     MailServices.accounts.removeAccount(localAccount, false);
     MailServices.accounts.removeAccount(pop3Account, false);
     MailServices.accounts.removeAccount(nntpAccount, false);
-    MailServices.accounts.removeAccount(rssAccount, false);
     MockExternalProtocolService.cleanup();
   });
 });
@@ -358,42 +349,6 @@ add_task(async function testNews() {
 });
 
 /**
- * Test a feeds account.
- */
-add_task(async function testFeeds() {
-  Services.fog.testResetFOG();
-
-  await subtest(rssServer);
-  const win = accountCentralBrowser.contentWindow;
-  const doc = accountCentralBrowser.contentDocument;
-
-  // Test the subscribe button.
-
-  const subscribePromise = promiseWindow(
-    "chrome://messenger-newsblog/content/feed-subscriptions.xhtml"
-  );
-  EventUtils.synthesizeMouseAtCenter(
-    doc.getElementById("rssSubscriptionButton"),
-    {},
-    win
-  );
-  await subscribePromise;
-  await SimpleTest.promiseFocus();
-
-  const events = Glean.mail.uiInteraction.testGetValue();
-  Assert.deepEqual(
-    events.map(e => e.extra.id),
-    [
-      "accountSettingsButton",
-      "searchButton",
-      "filterButton",
-      "rssSubscriptionButton",
-    ],
-    "clicks should be recorded in telemetry"
-  );
-});
-
-/**
  * Test the local folders account. This task also checks the items which are
  * common to all account types.
  */
@@ -425,12 +380,6 @@ add_task(async function testLocal() {
     win
   );
   await filelinkPromise;
-
-  const feedsPromise = promiseWindow(
-    "chrome://messenger-newsblog/content/feedAccountWizard.xhtml"
-  );
-  EventUtils.synthesizeMouseAtCenter(doc.getElementById("setupFeeds"), {}, win);
-  await feedsPromise;
 
   const newsgroupsPromise = promiseWindow(
     "chrome://messenger/content/AccountWizard.xhtml"
@@ -489,7 +438,6 @@ add_task(async function testLocal() {
       "setupEmail",
       "setupAddressBook",
       "setupFilelink",
-      "setupFeeds",
       "setupNewsgroups",
       "importButton",
       "donationLink",

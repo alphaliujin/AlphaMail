@@ -54,7 +54,6 @@
 #include "nsIPrefLocalizedString.h"
 #include "nsIPromptService.h"
 #include "nsIRelativeFilePref.h"
-#include "nsIRssIncomingServer.h"
 #include "nsIScriptError.h"
 #include "nsISpamSettings.h"
 #include "nsIStandardURL.h"
@@ -519,10 +518,6 @@ nsresult FindServerForFolderURI(const nsACString& folderURI,
         NS_SUCCEEDED(NS_MutateURI(url).SetScheme("pop3"_ns).Finalize(url))) {
       accountManager->FindServerByURI(url, server);
     }
-    if (!*server &&
-        NS_SUCCEEDED(NS_MutateURI(url).SetScheme("rss"_ns).Finalize(url))) {
-      accountManager->FindServerByURI(url, server);
-    }
   } else {
     accountManager->FindServerByURI(url, server);
   }
@@ -892,50 +887,6 @@ nsresult GetOrCreateSpamFolder(const nsACString& uri) {
   }
   RefPtr<SpamFolderCreator> creator = new SpamFolderCreator(server, uri);
   return parent->CreateSubfolderWithListener(name, creator);
-}
-
-nsresult IsRSSArticle(nsIURI* aMsgURI, bool* aIsRSSArticle) {
-  nsresult rv;
-  *aIsRSSArticle = false;
-
-  nsCOMPtr<nsIMsgMessageUrl> msgUrl = do_QueryInterface(aMsgURI, &rv);
-  if (NS_FAILED(rv)) return rv;
-
-  nsCString resourceURI;
-  msgUrl->GetUri(resourceURI);
-
-  // get the msg service for this URI
-  nsCOMPtr<nsIMsgMessageService> msgService;
-  rv = GetMessageServiceFromURI(resourceURI, getter_AddRefs(msgService));
-  NS_ENSURE_SUCCESS(rv, rv);
-
-  // Check if the message is a feed message, regardless of folder.
-  uint32_t flags;
-  nsCOMPtr<nsIMsgDBHdr> msgHdr;
-  rv = msgService->MessageURIToMsgHdr(resourceURI, getter_AddRefs(msgHdr));
-  NS_ENSURE_SUCCESS(rv, rv);
-  msgHdr->GetFlags(&flags);
-  if (flags & nsMsgMessageFlags::FeedMsg) {
-    *aIsRSSArticle = true;
-    return rv;
-  }
-
-  nsCOMPtr<nsIMsgMailNewsUrl> mailnewsUrl = do_QueryInterface(aMsgURI, &rv);
-  (void)mailnewsUrl;
-  NS_ENSURE_SUCCESS(rv, rv);
-
-  // get the folder and the server from the msghdr
-  nsCOMPtr<nsIMsgFolder> folder;
-  rv = msgHdr->GetFolder(getter_AddRefs(folder));
-  if (NS_SUCCEEDED(rv) && folder) {
-    nsCOMPtr<nsIMsgIncomingServer> server;
-    folder->GetServer(getter_AddRefs(server));
-    nsCOMPtr<nsIRssIncomingServer> rssServer = do_QueryInterface(server);
-
-    if (rssServer) *aIsRSSArticle = true;
-  }
-
-  return rv;
 }
 
 nsresult NS_GetPersistentFile(const char* relPrefName, const char* absPrefName,

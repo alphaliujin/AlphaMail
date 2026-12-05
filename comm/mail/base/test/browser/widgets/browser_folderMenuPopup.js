@@ -6,9 +6,6 @@
  * Tests various configurations of the folders menulist widget.
  */
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { GmailServer } = ChromeUtils.importESModule(
   "resource://testing-common/mailnews/IMAPServer.sys.mjs"
 );
@@ -60,16 +57,6 @@ const pop3Menu = {
     { localName: "menuseparator" },
     { localName: "menuitem", label: "Inbox" },
     { localName: "menuitem", label: "Trash" },
-  ],
-};
-const feedsMenu = {
-  localName: "menu",
-  label: "Feeds",
-  children: [
-    { localName: "menuitem", label: "Feeds" },
-    { localName: "menuseparator" },
-    { localName: "menuitem", label: "Trash" },
-    { localName: "menuitem", label: "Test Feed" },
   ],
 };
 const localFoldersMenu = {
@@ -147,19 +134,6 @@ add_setup(async function () {
   pop3Account.incomingServer.deferredToAccount = localAccount.key;
   pop3Account.incomingServer.deferGetNewMail = true;
 
-  // Set up a feeds account.
-
-  const feedsAccount = FeedUtils.createRssAccount("Feeds");
-  const feedsRootFolder = feedsAccount.incomingServer.rootFolder;
-  FeedUtils.subscribeToFeed(
-    "https://example.org/browser/comm/mail/base/test/browser/files/rss.xml?feedBodyDisplay",
-    feedsRootFolder,
-    null
-  );
-  await TestUtils.waitForCondition(
-    () => feedsRootFolder.subFolders.length == 2
-  );
-
   const tab = tabmail.openTab("contentTab", { url: TEST_DOCUMENT_URL });
   await BrowserTestUtils.browserLoaded(tab.browser);
   await SimpleTest.promiseFocus(tab.browser);
@@ -171,7 +145,6 @@ add_setup(async function () {
     tabmail.closeTab(tab);
     MailServices.accounts.removeAccount(gmailAccount, false);
     MailServices.accounts.removeAccount(pop3Account, false);
-    MailServices.accounts.removeAccount(feedsAccount, false);
     MailServices.accounts.removeAccount(localAccount, false);
   });
 });
@@ -181,7 +154,7 @@ add_task(async function testNoMode() {
   const popup = list.menupopup;
 
   EventUtils.synthesizeMouseAtCenter(list, {}, win);
-  await handlePopup(popup, [gmailMenu, pop3Menu, feedsMenu, localFoldersMenu]);
+  await handlePopup(popup, [gmailMenu, pop3Menu, localFoldersMenu]);
 });
 
 add_task(async function testFilingServers() {
@@ -192,7 +165,6 @@ add_task(async function testFilingServers() {
   EventUtils.synthesizeMouseAtCenter(list, {}, win);
   await handlePopup(popup, [
     { localName: "menuitem", label: "Gmail" },
-    { localName: "menuitem", label: "Feeds" },
     { localName: "menuitem", label: "Local Folders" },
   ]);
 });
@@ -219,14 +191,6 @@ add_task(async function testFilingFolders() {
     },
     {
       localName: "menu",
-      label: "Feeds",
-      children: [
-        { localName: "menuitem", label: "Trash" },
-        { localName: "menuitem", label: "Test Feed" },
-      ],
-    },
-    {
-      localName: "menu",
       label: "Local Folders",
       children: [
         { localName: "menuitem", label: "Inbox" },
@@ -242,7 +206,7 @@ add_task(async function testFilingServersAndFolders() {
   const popup = list.menupopup;
 
   EventUtils.synthesizeMouseAtCenter(list, {}, win);
-  await handlePopup(popup, [gmailMenu, feedsMenu, localFoldersNoOutboxMenu]);
+  await handlePopup(popup, [gmailMenu, localFoldersNoOutboxMenu]);
 });
 
 add_task(async function testFilingSpecials() {
@@ -278,7 +242,6 @@ add_task(async function testFilingSpecials() {
     },
     { localName: "menuseparator" },
     gmailMenu,
-    feedsMenu,
     localFoldersNoOutboxMenu,
     // TODO: Add the most-recently-used folder.
     // TODO: Test with some recent destinations and favourite folders.
@@ -291,7 +254,7 @@ add_task(async function testSearchServersAndFolders() {
   const popup = list.menupopup;
 
   EventUtils.synthesizeMouseAtCenter(list, {}, win);
-  await handlePopup(popup, [gmailMenu, feedsMenu, localFoldersMenu]);
+  await handlePopup(popup, [gmailMenu, localFoldersMenu]);
 });
 
 add_task(async function testGetMail() {
@@ -304,7 +267,6 @@ add_task(async function testGetMail() {
     { localName: "menuseparator" },
     { localName: "menuitem", label: "Gmail" },
     { localName: "menuitem", label: "POP3" },
-    { localName: "menuitem", label: "Feeds" },
   ]);
 });
 
@@ -314,7 +276,7 @@ add_task(async function testNewFolder() {
   const popup = list.menupopup;
 
   EventUtils.synthesizeMouseAtCenter(list, {}, win);
-  await handlePopup(popup, [gmailMenu, feedsMenu, localFoldersNoOutboxMenu]);
+  await handlePopup(popup, [gmailMenu, localFoldersNoOutboxMenu]);
 });
 
 add_task(async function testSubscribe() {
@@ -342,7 +304,6 @@ add_task(async function testDeferred() {
       localName: "menuitem",
       label: "Global Inbox (Local Folders)",
     },
-    { localName: "menuitem", label: "Feeds" },
   ]);
 });
 
@@ -368,38 +329,11 @@ add_task(async function testNotDeferred() {
     },
     {
       localName: "menu",
-      label: "Feeds",
-      children: [
-        { localName: "menuitem", label: "Trash" },
-        { localName: "menuitem", label: "Test Feed" },
-      ],
-    },
-    {
-      localName: "menu",
       label: "Local Folders",
       children: [
         { localName: "menuitem", label: "Inbox" },
         { localName: "menuitem", label: "Trash" },
         { localName: "menuitem", label: "Outbox" },
-      ],
-    },
-  ]);
-});
-
-add_task(async function testFeeds() {
-  // As used in the feed subscriptions dialog.
-  const list = doc.getElementById("feeds");
-  const popup = list.menupopup;
-
-  EventUtils.synthesizeMouseAtCenter(list, {}, win);
-  await handlePopup(popup, [
-    {
-      localName: "menu",
-      label: "Feeds",
-      children: [
-        { localName: "menuitem", label: "Feeds" },
-        { localName: "menuseparator" },
-        { localName: "menuitem", label: "Test Feed" },
       ],
     },
   ]);

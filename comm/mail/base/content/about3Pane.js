@@ -33,9 +33,6 @@ var { MailServices } = ChromeUtils.importESModule(
 var { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
 );
-var { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 
 ChromeUtils.defineESModuleGetters(
   this,
@@ -613,32 +610,12 @@ var folderPaneContextMenu = {
     this._showMenuItem(
       "folderPaneContext-getMessages",
       (isServer && serverType != "none") ||
-        (["nntp", "rss"].includes(serverType) && !isTrash && !isVirtual)
+        (serverType == "nntp" && !isTrash && !isVirtual)
     );
-    const showPauseAll = isServer && FeedUtils.isFeedFolder(folder);
-    this._showMenuItem("folderPaneContext-pauseAllUpdates", showPauseAll);
-    if (showPauseAll) {
-      const optionsAcct = FeedUtils.getOptionsAcct(server);
-      this._checkMenuItem(
-        "folderPaneContext-pauseAllUpdates",
-        !optionsAcct.doBiff
-      );
-    }
-    const showPaused = !isServer && FeedUtils.getFeedUrlsInFolder(folder);
-    this._showMenuItem("folderPaneContext-pauseUpdates", showPaused);
-    if (showPaused) {
-      const properties = FeedUtils.getFolderProperties(folder);
-      this._checkMenuItem(
-        "folderPaneContext-pauseUpdates",
-        properties.includes("isPaused")
-      );
-    }
 
     this._showMenuItem("folderPaneContext-searchMessages", !isVirtual);
     if (isVirtual) {
       this._showMenuItem("folderPaneContext-subscribe", false);
-    } else if (serverType == "rss" && !isTrash) {
-      this._showMenuItem("folderPaneContext-subscribe", true);
     } else {
       this._showMenuItem(
         "folderPaneContext-subscribe",
@@ -766,8 +743,6 @@ var folderPaneContextMenu = {
 
     // Hide anything we know for sure we don't need in multiselection.
     this._showMenuItem("folderPaneContext-getMessages", false);
-    this._showMenuItem("folderPaneContext-pauseAllUpdates", false);
-    this._showMenuItem("folderPaneContext-pauseUpdates", false);
     this._showMenuItem("folderPaneContext-searchMessages", false);
     this._showMenuItem("folderPaneContext-subscribe", false);
     this._showMenuItem("folderPaneContext-newsUnsubscribe", false);
@@ -936,18 +911,6 @@ var folderPaneContextMenu = {
     switch (event.target.id) {
       case "folderPaneContext-getMessages":
         topChromeWindow.MsgGetMessage([folder]);
-        break;
-      case "folderPaneContext-pauseAllUpdates":
-        topChromeWindow.MsgPauseUpdates(
-          [folder],
-          event.target.hasAttribute("checked")
-        );
-        break;
-      case "folderPaneContext-pauseUpdates":
-        topChromeWindow.MsgPauseUpdates(
-          [folder],
-          event.target.hasAttribute("checked")
-        );
         break;
       case "folderPaneContext-openNewTab":
         topChromeWindow.MsgOpenNewTabForFolders([folder], {
@@ -1784,7 +1747,6 @@ var folderPane = {
     Services.obs.addObserver(this, "server-color-changed");
     Services.obs.addObserver(this, "server-color-preview");
     Services.obs.addObserver(this, "search-folders-changed");
-    Services.obs.addObserver(this, "folder-properties-changed");
     Services.obs.addObserver(this, "folder-needs-repair");
     Services.obs.addObserver(this, "folder-strings-changed");
     Services.obs.addObserver(this, "server-connection-succeeded");
@@ -1859,7 +1821,6 @@ var folderPane = {
     Services.obs.removeObserver(this, "server-color-changed");
     Services.obs.removeObserver(this, "server-color-preview");
     Services.obs.removeObserver(this, "search-folders-changed");
-    Services.obs.removeObserver(this, "folder-properties-changed");
     Services.obs.removeObserver(this, "folder-needs-repair");
     Services.obs.removeObserver(this, "folder-strings-changed");
     Services.obs.removeObserver(this, "server-connection-succeeded");
@@ -1940,9 +1901,6 @@ var folderPane = {
             this._modes.smart.changeSearchedFolders(subject);
           }
         }
-        break;
-      case "folder-properties-changed":
-        this.updateFolderProperties(subject.QueryInterface(Ci.nsIMsgFolder));
         break;
       case "folder-color-changed":
       case "folder-color-preview":
@@ -2326,25 +2284,28 @@ var folderPane = {
 
     // `.accounts` is used here because it is ordered, `.allServers` isn't.
     for (const account of MailServices.accounts.accounts) {
+      const server = account.incomingServer;
+      // Skip accounts whose server type is no longer available, such as
+      // accounts of the removed Feed feature.
+      if (!server) {
+        continue;
+      }
       // Skip local folders if they're hidden.
-      if (
-        account.incomingServer.type == "none" &&
-        folderPane.hideLocalFolders
-      ) {
+      if (server.type == "none" && folderPane.hideLocalFolders) {
         continue;
       }
       // Skip IM accounts.
-      if (account.incomingServer.type == "im") {
+      if (server.type == "im") {
         continue;
       }
       // Skip POP3 accounts that are deferred to another account.
       if (
-        account.incomingServer instanceof Ci.nsIPop3IncomingServer &&
-        account.incomingServer.deferredToAccount
+        server instanceof Ci.nsIPop3IncomingServer &&
+        server.deferredToAccount
       ) {
         continue;
       }
-      mode.initServer(account.incomingServer);
+      mode.initServer(server);
     }
 
     if (mode.name == "favorite") {
@@ -2419,7 +2380,7 @@ var folderPane = {
    */
   _insertInServerOrder(list, serverRow) {
     const serverKeys = MailServices.accounts.accounts.map(
-      a => a.incomingServer.key
+      a => a.incomingServer?.key
     );
     const index = serverKeys.indexOf(serverRow.dataset.serverKey);
     for (const row of list.children) {
@@ -2451,7 +2412,7 @@ var folderPane = {
   _reapplyServerOrder(list) {
     const selected = list.querySelector("li.selected");
     const serverKeys = MailServices.accounts.accounts.map(
-      a => a.incomingServer.key
+      a => a.incomingServer?.key
     );
     const serverRows = [...list.children];
     serverRows.sort(
@@ -2744,16 +2705,6 @@ var folderPane = {
   },
 
   /**
-   * Update the list of folders to reflect current properties.
-   *
-   * @param {nsIMsgFolder} folder - The folder whose data to use.
-   */
-  updateFolderProperties(folder) {
-    this._forAllActiveModes("updateFolderProperties", folder);
-    this._changeRows(folder, row => row.setFolderPropertiesFromFolder(folder));
-  },
-
-  /**
    * @callback folderRowChangeCallback
    * @param {FolderTreeRow} row
    */
@@ -2781,8 +2732,12 @@ var folderPane = {
    * @param {folderRowChangeCallback} callback
    */
   _changeServerRow(account, callback) {
+    const server = account.incomingServer;
+    if (!server) {
+      return;
+    }
     for (const row of folderTree.querySelectorAll(
-      `li[data-server-type][data-server-key="${account.incomingServer.key}"]`
+      `li[data-server-type][data-server-key="${server.key}"]`
     )) {
       callback(row);
     }
@@ -3383,14 +3338,6 @@ var folderPane = {
           return;
         }
         event.dataTransfer.dropEffect = "copy";
-      } else if (
-        // Allow subscribing to feeds by dragging an url to a feed account.
-        targetFolder.server.type == "rss" &&
-        !targetFolder.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true) &&
-        event.dataTransfer.items.length == 1 &&
-        FeedUtils.getFeedUriFromDataTransfer(event.dataTransfer)
-      ) {
-        return;
       } else {
         event.dataTransfer.dropEffect = "link";
       }
@@ -3749,15 +3696,6 @@ var folderPane = {
           }
         }
         await MailUtils.updateFolderAsync(targetFolder).catch(console.warn);
-      } else {
-        // This is a potential rss feed. A link image as well as link text url
-        // should be handled; try to extract a url from non moz apps as well.
-        const feedURI = FeedUtils.getFeedUriFromDataTransfer(
-          event.dataTransfer
-        );
-        if (feedURI) {
-          FeedUtils.subscribeToFeed(feedURI.spec, targetFolder);
-        }
       }
     }
 
@@ -6452,7 +6390,7 @@ var folderListener = {
 commandController.registerCallback(
   "cmd_subscribe",
   (folder = gFolder) => SubscribeCommands.MsgSubscribe(folder),
-  () => SubscribeCommands.IsSubscribeEnabled(gFolder)
+  () => SubscribeCommands.IsSubscribeEnabled()
 );
 commandController.registerCallback(
   "cmd_newFolder",

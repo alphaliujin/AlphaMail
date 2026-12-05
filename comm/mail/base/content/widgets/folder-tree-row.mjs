@@ -4,7 +4,6 @@
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
   FolderPaneUtils: "resource:///modules/FolderPaneUtils.sys.mjs",
   FolderTreeProperties: "resource:///modules/FolderTreeProperties.sys.mjs",
   FolderUtils: "resource:///modules/FolderUtils.sys.mjs",
@@ -280,7 +279,6 @@ class FolderTreeRow extends HTMLLIElement {
       this.unreadCount = server.rootFolder.getNumUnread(isCollapsed);
       this.totalCount = server.rootFolder.getTotalMessages(isCollapsed);
     }
-    this.setFolderPropertiesFromFolder(server.rootFolder);
   }
 
   /**
@@ -296,7 +294,6 @@ class FolderTreeRow extends HTMLLIElement {
     this._setURI(folder.URI, excludeSubfolders);
     this.dataset.serverKey = folder.server.key;
     this.setFolderTypeFromFolder(folder);
-    this.setFolderPropertiesFromFolder(folder);
     this._nameStyle = nameStyle;
     this.updateFolderNames(folder);
     const isCollapsed = this.classList.contains("collapsed");
@@ -446,40 +443,6 @@ class FolderTreeRow extends HTMLLIElement {
       delete this.dataset.folderType;
     } else {
       this.dataset.folderType = folderType.toLowerCase();
-    }
-  }
-
-  /**
-   * Sets folder properties based on the folder for the row.
-   *
-   * @param {nsIMsgFolder} folder
-   */
-  async setFolderPropertiesFromFolder(folder) {
-    if (folder.server.type != "rss") {
-      return;
-    }
-    const props = lazy.FeedUtils.getFolderProperties(folder);
-    for (const property of ["hasError", "isBusy", "isPaused"]) {
-      if (props.includes(property)) {
-        this.dataset[property] = "true";
-      } else {
-        delete this.dataset[property];
-      }
-    }
-    const urls = !folder.isServer
-      ? lazy.FeedUtils.getFeedUrlsInFolder(folder)
-      : null;
-    if (urls?.length == 1) {
-      const url = urls[0];
-      if (document.readyState != "complete") {
-        // If about:3pane isn't fully loaded, wait until it is before setting
-        // the row icon, otherwise the icon will be included in the page's
-        // load group and delay everything else that's waiting on the load.
-        await new Promise(resolve =>
-          window.addEventListener("load", resolve, { once: true })
-        );
-      }
-      this.icon.style = `content: url("page-icon:${url}");`;
     }
   }
 

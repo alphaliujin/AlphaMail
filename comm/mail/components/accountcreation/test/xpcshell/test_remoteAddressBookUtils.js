@@ -16,10 +16,6 @@ const { CardDAVServer } = ChromeUtils.importESModule(
   "resource://testing-common/CardDAVServer.sys.mjs"
 );
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
-
 const { MailServices } = ChromeUtils.importESModule(
   "resource:///modules/MailServices.sys.mjs"
 );
@@ -406,7 +402,13 @@ add_task(
     } catch {
       MailServices.accounts.createLocalMailAccount();
     }
-    const feedAccount = FeedUtils.createRssAccount("remoteAddressBookUtils");
+    const newsServer = MailServices.accounts.createIncomingServer(
+      "remoteAddressBookUtils",
+      "test.invalid",
+      "nntp"
+    );
+    const newsAccount = MailServices.accounts.createAccount();
+    newsAccount.incomingServer = newsServer;
 
     const results =
       await RemoteAddressBookUtils.getAddressBooksForExistingAccounts();
@@ -428,7 +430,7 @@ add_task(
     );
 
     accountQuerySpy.restore();
-    MailServices.accounts.removeAccount(feedAccount, true);
+    MailServices.accounts.removeAccount(newsAccount, true);
   }
 );
 

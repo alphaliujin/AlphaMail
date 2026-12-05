@@ -135,36 +135,6 @@ var messages = [
     allMenuStates: { open: false, save: false, detach: false, delete_: false },
   },
   {
-    name: "link_enclosure_valid",
-    bodyPart: null,
-    menuStates: [{ open: true, save: true, detach: false, delete_: false }],
-    allMenuStates: { open: true, save: true, detach: false, delete_: false },
-  },
-  {
-    name: "link_enclosure_invalid",
-    bodyPart: null,
-    menuStates: [{ open: false, save: false, detach: false, delete_: false }],
-    allMenuStates: { open: false, save: false, detach: false, delete_: false },
-  },
-  {
-    name: "link_multiple_enclosures",
-    bodyPart: null,
-    menuStates: [
-      { open: true, save: true, detach: false, delete_: false },
-      { open: true, save: true, detach: false, delete_: false },
-    ],
-    allMenuStates: { open: true, save: true, detach: false, delete_: false },
-  },
-  {
-    name: "link_multiple_enclosures_one_invalid",
-    bodyPart: null,
-    menuStates: [
-      { open: true, save: true, detach: false, delete_: false },
-      { open: false, save: false, detach: false, delete_: false },
-    ],
-    allMenuStates: { open: true, save: true, detach: false, delete_: false },
-  },
-  {
     name: "link_multiple_enclosures_all_invalid",
     bodyPart: null,
     menuStates: [
@@ -253,57 +223,6 @@ add_setup(async function () {
     ]
   );
 
-  var enclosure_valid_url = create_body_part("My blog has the best enclosure", [
-    create_enclosure_attachment(
-      "purr.mp3",
-      "audio/mpeg",
-      "https://example.com",
-      12345678
-    ),
-  ]);
-  var enclosure_invalid_url = create_body_part(
-    "My blog has the best enclosure with a dead link",
-    [
-      create_enclosure_attachment(
-        "meow.mp3",
-        "audio/mpeg",
-        "https://example.com/invalid"
-      ),
-    ]
-  );
-  var multiple_enclosures = create_body_part(
-    "My blog has the best 2 cat sound enclosures",
-    [
-      create_enclosure_attachment(
-        "purr.mp3",
-        "audio/mpeg",
-        "https://example.com",
-        1234567
-      ),
-      create_enclosure_attachment(
-        "meow.mp3",
-        "audio/mpeg",
-        "https://example.com",
-        987654321
-      ),
-    ]
-  );
-  var multiple_enclosures_one_link_invalid = create_body_part(
-    "My blog has the best 2 cat sound enclosures but one is invalid",
-    [
-      create_enclosure_attachment(
-        "purr.mp3",
-        "audio/mpeg",
-        "https://example.com",
-        1234567
-      ),
-      create_enclosure_attachment(
-        "meow.mp3",
-        "audio/mpeg",
-        "https://example.com/invalid"
-      ),
-    ]
-  );
   var multiple_enclosures_all_links_invalid = create_body_part(
     "My blog has 2 enclosures with 2 bad links",
     [
@@ -380,22 +299,6 @@ add_setup(async function () {
       case "multiple_attachments_all_deleted":
         messages[i].bodyPart = multiple_deleted;
         break;
-      case "link_enclosure_valid":
-        messages[i].bodyPart = enclosure_valid_url;
-        messages[i].feedMessage = true;
-        break;
-      case "link_enclosure_invalid":
-        messages[i].bodyPart = enclosure_invalid_url;
-        messages[i].feedMessage = true;
-        break;
-      case "link_multiple_enclosures":
-        messages[i].bodyPart = multiple_enclosures;
-        messages[i].feedMessage = true;
-        break;
-      case "link_multiple_enclosures_one_invalid":
-        messages[i].bodyPart = multiple_enclosures_one_link_invalid;
-        messages[i].feedMessage = true;
-        break;
       case "link_multiple_enclosures_all_invalid":
         messages[i].bodyPart = multiple_enclosures_all_links_invalid;
         break;
@@ -405,12 +308,6 @@ add_setup(async function () {
     }
 
     await add_message_to_folder([folder], create_message(messages[i]));
-    if (messages[i].feedMessage) {
-      // Feeds allow special behaviors. Add flag if we're testing such a case.
-      // In particular, http attachments (enclosures) are allowed.
-      const msg = [...folder.messages].at(-1);
-      msg.orFlags(Ci.nsMsgMessageFlags.FeedMsg);
-    }
   }
 });
 
@@ -692,13 +589,6 @@ add_task(async function test_copy_attachment_url_detached() {
 
   await select_message_with_attachments("detached_attachment");
   await SimpleTest.promiseClipboardChange(expectedUrl, () =>
-    activate_copy_attachment_url(0)
-  );
-});
-
-add_task(async function test_copy_attachment_url_link() {
-  await select_message_with_attachments("link_enclosure_valid");
-  await SimpleTest.promiseClipboardChange("https://example.com/", () =>
     activate_copy_attachment_url(0)
   );
 });

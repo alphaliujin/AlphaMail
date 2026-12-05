@@ -15,7 +15,6 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   EventEmitter: "resource://gre/modules/EventEmitter.sys.mjs",
   clearXULToolbarState: "resource:///modules/ToolbarMigration.sys.mjs",
-  MailUtils: "resource:///modules/MailUtils.sys.mjs",
   RemoteContentUtils: "moz-src:///comm/mail/modules/RemoteContentUtils.sys.mjs",
   migrateToolbarForSpace: "resource:///modules/ToolbarMigration.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -155,7 +154,7 @@ export var MailMigrator = {
         // Upgrade all (former) tryStartTLS (==1) uses to alwaysStartTLS.
         for (const account of MailServices.accounts.accounts) {
           const server = account.incomingServer;
-          if (server.socketType == 1) {
+          if (server?.socketType == 1) {
             server.socketType = Ci.nsMsgSocketType.alwaysSTARTTLS;
           }
         }
@@ -163,47 +162,6 @@ export var MailMigrator = {
           if (server.socketType == 1) {
             server.socketType = Ci.nsMsgSocketType.alwaysSTARTTLS;
           }
-        }
-      }
-
-      if (currentUIVersion < 45) {
-        // Fix bad hostname for feeds in anchient profiles.
-        // Newer profiles use a valid hostname which is Feeds, Feeds-2 etc.
-        // This migration is a bit of a hack and for proper functionality
-        // of these feeds, a restart will be required...
-        let i = 2;
-        const migrations = [];
-        for (const server of MailServices.accounts.accounts
-          .map(a => a.incomingServer)
-          .filter(s => s.type == "rss" && !s.hostname.startsWith("Feeds"))) {
-          server.QueryInterface(Ci.nsIRssIncomingServer);
-          const path = server.subscriptionsPath.path;
-          const migrateJSON = async () => {
-            const feeds = await IOUtils.readJSON(path);
-            let hostname = "Feeds"; // What the corrected hostname will be.
-            while (
-              MailServices.accounts.findServer("nobody", hostname, "rss")
-            ) {
-              // If "Feeds" exists, try "Feeds-2", then "Feeds-3", etc.
-              hostname = "Feeds-" + i++;
-            }
-            for (const feed of feeds) {
-              // Values are like "mailbox://nobody@RSS-News & Weblogs/comm-central%20Changelog"
-              feed.destFolder = feed.destFolder.replace(
-                /mailbox:\/\/([^@])+[^\/]+/,
-                `mailbox://nobody@${hostname}`
-              );
-            }
-            await IOUtils.writeJSON(path, feeds);
-            server.hostname = hostname;
-          };
-          migrations.push(migrateJSON());
-        }
-        if (migrations.length) {
-          // Restart after migrations, as the UI can't really handle this.
-          Promise.all(migrations).then(() => {
-            lazy.MailUtils.restartApplication();
-          });
         }
       }
 
@@ -303,7 +261,7 @@ export var MailMigrator = {
         // Preset the user sort order of all NNTP folders in a way so that they
         // keep their existing order.
         MailServices.accounts.accounts
-          .filter(a => a.incomingServer.type == "nntp")
+          .filter(a => a.incomingServer?.type == "nntp")
           .forEach(a => {
             const folders = MailServices.folderLookup.getFolderForURL(
               a.incomingServer.serverURI
@@ -742,7 +700,7 @@ export var MailMigrator = {
   _migrateIncomingToOAuth2(hostnameHint) {
     for (const account of MailServices.accounts.accounts) {
       // Skip if not a matching account.
-      if (!account.incomingServer.hostname.endsWith(hostnameHint)) {
+      if (!account.incomingServer?.hostname.endsWith(hostnameHint)) {
         continue;
       }
 

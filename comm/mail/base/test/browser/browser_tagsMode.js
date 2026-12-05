@@ -2,9 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, you can obtain one at http://mozilla.org/MPL/2.0/. */
 
-var { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 var { VirtualFolderHelper } = ChromeUtils.importESModule(
   "resource:///modules/VirtualFolderWrapper.sys.mjs"
 );
@@ -200,19 +197,6 @@ add_task(async function testFolderSelection() {
   folders.Trash.createLocalSubfolder("tagsModeTrash2");
   checkVirtualFolder("$label1", "Important", expectedFolderURIs);
 
-  const rssAccount = FeedUtils.createRssAccount("rss");
-  const rssRootFolder = rssAccount.incomingServer.rootFolder;
-  FeedUtils.subscribeToFeed(
-    "https://example.org/browser/comm/mail/base/test/browser/files/rss.xml?tagsMode",
-    rssRootFolder,
-    null
-  );
-  await TestUtils.waitForCondition(() => rssRootFolder.subFolders.length == 2);
-  const rssFeedFolder = rssRootFolder.getChildNamed("Test Feed");
-
-  expectedFolderURIs.push(rssFeedFolder.URI);
-  checkVirtualFolder("$label2", "Work", expectedFolderURIs);
-
   // Delete the smart mailboxes server and check it is correctly recreated.
   about3Pane.folderPane.activeModes = ["all"];
   resetSmartMailboxes();
@@ -221,6 +205,4 @@ add_task(async function testFolderSelection() {
   for (const [key, { label }] of DEFAULT_TAGS) {
     checkVirtualFolder(key, label, expectedFolderURIs);
   }
-
-  MailServices.accounts.removeAccount(rssAccount, false);
 });

@@ -2,9 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, you can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { MessageGenerator } = ChromeUtils.importESModule(
   "resource://testing-common/mailnews/MessageGenerator.sys.mjs"
 );
@@ -30,7 +27,6 @@ const fileMenuData = {
   menu_newCarddavAddressbook: {},
   menu_newLdapAddressbook: {},
   menu_newAccountHubAddressbook: { hidden: true }, // TODO: Bug 1991626 Remove hidden attr.
-  newFeedAccountMenuItem: {},
   newNewsgroupAccountMenuItem: {},
   menu_newCard: {},
   menu_newList: {},
@@ -86,7 +82,7 @@ const helper = new MenuTestHelper("menu_File", fileMenuData);
 
 const tabmail = document.getElementById("tabmail");
 let inboxFolder, plainFolder, rootFolder, testMessages, trashFolder;
-let imapRootFolder, nntpRootFolder, rssRootFolder;
+let imapRootFolder, nntpRootFolder;
 
 add_setup(async function () {
   document.getElementById("toolbar-menubar").removeAttribute("autohide");
@@ -131,9 +127,6 @@ add_setup(async function () {
   );
   nntpRootFolder = nntpAccount.incomingServer.rootFolder;
 
-  const rssAccount = FeedUtils.createRssAccount("Test RSS Account");
-  rssRootFolder = rssAccount.incomingServer.rootFolder;
-
   window.OpenMessageInNewTab(testMessages[0], { background: true });
   await BrowserTestUtils.waitForEvent(
     tabmail.tabInfo[1].chromeBrowser,
@@ -150,7 +143,6 @@ add_setup(async function () {
     MailServices.accounts.removeAccount(account, false);
     MailServices.accounts.removeAccount(imapAccount);
     MailServices.accounts.removeAccount(nntpAccount);
-    MailServices.accounts.removeAccount(rssAccount);
   });
 });
 
@@ -206,16 +198,6 @@ add_task(async function test3PaneTab() {
     menu_compactFolder: { hidden: true },
     menu_compactFolderAll: { disabled: true },
     menu_emptyTrash: { disabled: true },
-  });
-
-  tabmail.currentAbout3Pane.displayFolder(rssRootFolder);
-  await helper.testItems({
-    menu_subscribe: {},
-    menu_deleteFolder: { disabled: true },
-    menu_renameFolder: { disabled: true },
-    menu_compactFolder: { hidden: true },
-    menu_compactFolderAll: {},
-    menu_emptyTrash: {},
   });
 });
 
@@ -299,19 +281,4 @@ add_task(async function testSubscribe() {
   await BrowserTestUtils.closeWindow(subscribeWindow);
   await SimpleTest.promiseFocus();
   await promiseServerIdle(nntpRootFolder.server);
-
-  // RSS
-
-  tabmail.currentAbout3Pane.displayFolder(rssRootFolder);
-  subscribePromise = BrowserTestUtils.promiseAlertDialogOpen(
-    undefined,
-    "chrome://messenger-newsblog/content/feed-subscriptions.xhtml"
-  );
-
-  helper.activateItem("menu_subscribe");
-  subscribeWindow = await subscribePromise;
-  await SimpleTest.promiseFocus(subscribeWindow);
-
-  await BrowserTestUtils.closeWindow(subscribeWindow);
-  await SimpleTest.promiseFocus();
 });

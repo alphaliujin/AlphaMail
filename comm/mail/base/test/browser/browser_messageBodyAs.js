@@ -9,16 +9,13 @@ const { MessageGenerator } = ChromeUtils.importESModule(
   "resource://testing-common/mailnews/MessageGenerator.sys.mjs"
 );
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { GlodaIndexer } = ChromeUtils.importESModule(
   "resource:///modules/gloda/GlodaIndexer.sys.mjs"
 );
 
 const tabmail = document.getElementById("tabmail");
 const about3Pane = tabmail.currentAbout3Pane;
-let testFolder, rssFeedFolder;
+let testFolder;
 
 add_setup(async () => {
   document.getElementById("toolbar-menubar").removeAttribute("autohide");
@@ -37,16 +34,6 @@ add_setup(async () => {
     generator.makeMessages({}).map(message => message.toMessageString())
   );
 
-  const feedAccount = FeedUtils.createRssAccount("rssBodyAs");
-  const rssRootFolder = feedAccount.incomingServer.rootFolder;
-  FeedUtils.subscribeToFeed(
-    "https://example.org/browser/comm/mail/base/test/browser/files/rss.xml?messageBodyAs",
-    rssRootFolder,
-    null
-  );
-  await TestUtils.waitForCondition(() => rssRootFolder.subFolders.length == 2);
-  rssFeedFolder = rssRootFolder.getChildNamed("Test Feed");
-
   // Fool Gloda into thinking the user is always idle. This makes it index
   // changes straight away and we don't have to wait ages for it.
   GlodaTestHelper.prepareIndexerForTesting();
@@ -57,7 +44,6 @@ add_setup(async () => {
 
   registerCleanupFunction(() => {
     MailServices.accounts.removeAccount(account, false);
-    MailServices.accounts.removeAccount(feedAccount, false);
     document.getElementById("toolbar-menubar").setAttribute("autohide", "true");
   });
 });
@@ -66,25 +52,6 @@ async function displayMailMessage() {
   about3Pane.displayFolder(testFolder);
   about3Pane.threadTree.selectedIndex = 0;
   await messageLoadedIn(about3Pane.messageBrowser);
-}
-
-async function displayFeedMessage(websiteLoad = false) {
-  about3Pane.displayFolder(rssFeedFolder);
-  about3Pane.threadTree.selectedIndex = 0;
-  if (websiteLoad) {
-    const browser =
-      about3Pane.messageBrowser.contentDocument.getElementById("messagepane");
-    const url =
-      "https://example.org/browser/comm/mail/base/test/browser/files/sampleContent.html";
-    if (
-      browser.contentDocument?.readyState != "complete" ||
-      browser.currentURI?.spec != url
-    ) {
-      await BrowserTestUtils.browserLoaded(browser, false, url);
-    }
-  } else {
-    await messageLoadedIn(about3Pane.messageBrowser);
-  }
 }
 
 function assertAllowHTML() {
@@ -233,53 +200,6 @@ async function subtestCycleThroughMessageBodyAs(
   assertAllowHTML();
 }
 
-async function subtestFeedBodyAsHiddenForWebsite(
-  entryId,
-  mainPopupId,
-  displayAsMenuId,
-  htmlModeId,
-  sanitizedModeId,
-  plaintextModeId,
-  useMessageBrowserDocument = false
-) {
-  about3Pane.threadTree.selectedIndex = -1; // Clear the displayed message.
-  window.FeedMessageHandler.onSelectPref = 0;
-
-  await displayFeedMessage(true);
-
-  const doc = useMessageBrowserDocument
-    ? tabmail.currentAboutMessage.document
-    : document;
-
-  await openBodyDisplayModeMenu(entryId, mainPopupId, displayAsMenuId, doc);
-
-  Assert.ok(
-    BrowserTestUtils.isHidden(doc.getElementById(htmlModeId)),
-    "HTML mode not available in webpage view"
-  );
-  Assert.ok(
-    BrowserTestUtils.isHidden(doc.getElementById(sanitizedModeId)),
-    "Sanitize mode not available in webpage view"
-  );
-  Assert.ok(
-    BrowserTestUtils.isHidden(doc.getElementById(plaintextModeId)),
-    "Plaintext mode not available in webpage view"
-  );
-
-  const messageBodyAsMenu = doc.getElementById(displayAsMenuId);
-  messageBodyAsMenu.menupopup.hidePopup();
-  await BrowserTestUtils.waitForPopupEvent(
-    messageBodyAsMenu.menupopup,
-    "hidden"
-  );
-  const mainPopup = doc.getElementById(mainPopupId);
-  mainPopup.hidePopup();
-  await BrowserTestUtils.waitForPopupEvent(mainPopup, "hidden");
-
-  about3Pane.threadTree.selectedIndex = -1; // Clear the displayed message.
-  window.FeedMessageHandler.onSelectPref = 1;
-}
-
 add_task(async function test_email_messageHeader() {
   await displayMailMessage();
 
@@ -316,57 +236,5 @@ add_task(async function test_email_menubar() {
     "bodyAllowHTML",
     "bodySanitized",
     "bodyAsPlaintext"
-  );
-}).skip(AppConstants.platform == "macosx"); // Can't click menu bar on Mac.
-
-add_task(async function test_feed_messageHeader() {
-  await displayFeedMessage();
-
-  const doc = tabmail.currentAboutMessage.document;
-
-  await subtestCycleThroughMessageBodyAs(
-    "otherActionsButton",
-    "otherActionsPopup",
-    "otherActionsFeedBodyAs",
-    "otherActionsMenu_bodyFeedSummaryAllowHTML",
-    "otherActionsMenu_bodyFeedSummarySanitized",
-    "otherActionsMenu_bodyFeedSummaryAsPlaintext",
-    doc
-  );
-});
-
-add_task(async function test_feed_menubar() {
-  await displayFeedMessage();
-
-  await subtestCycleThroughMessageBodyAs(
-    "menu_View",
-    "menu_View_Popup",
-    "viewFeedSummary",
-    "bodyFeedSummaryAllowHTML",
-    "bodyFeedSummarySanitized",
-    "bodyFeedSummaryAsPlaintext"
-  );
-}).skip(AppConstants.platform == "macosx"); // Can't click menu bar on Mac.
-
-add_task(async function test_feed_webpageNoModeSelect_messageHeader() {
-  await subtestFeedBodyAsHiddenForWebsite(
-    "otherActionsButton",
-    "otherActionsPopup",
-    "otherActionsFeedBodyAs",
-    "otherActionsMenu_bodyFeedSummaryAllowHTML",
-    "otherActionsMenu_bodyFeedSummarySanitized",
-    "otherActionsMenu_bodyFeedSummaryAsPlaintext",
-    true
-  );
-});
-
-add_task(async function test_feed_webpageNoModeSelect_menubar() {
-  await subtestFeedBodyAsHiddenForWebsite(
-    "menu_View",
-    "menu_View_Popup",
-    "viewFeedSummary",
-    "bodyFeedSummaryAllowHTML",
-    "bodyFeedSummarySanitized",
-    "bodyFeedSummaryAsPlaintext"
   );
 }).skip(AppConstants.platform == "macosx"); // Can't click menu bar on Mac.

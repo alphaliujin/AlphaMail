@@ -5,9 +5,6 @@
  * Test telemetry related to account.
  */
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { MailTelemetryForTests } = ChromeUtils.importESModule(
   "resource:///modules/MailGlue.sys.mjs"
 );
@@ -28,7 +25,6 @@ add_task(async function test_account_types() {
   Services.fog.testResetFOG();
 
   const NUM_IMAP = 3;
-  const NUM_RSS = 1;
 
   // Add incoming servers.
   const imapServer = MailServices.accounts
@@ -44,10 +40,6 @@ add_task(async function test_account_types() {
     account.addIdentity(identity);
     addedAccounts.push(account);
   }
-  for (let i = 0; i < NUM_RSS; i++) {
-    const account = FeedUtils.createRssAccount("rss");
-    addedAccounts.push(account);
-  }
 
   registerCleanupFunction(() => {
     for (const account of addedAccounts) {
@@ -60,8 +52,6 @@ add_task(async function test_account_types() {
   // Check if we count account types correctly.
   const imapValue = Glean.mail.accountCount.imap.testGetValue();
   Assert.equal(imapValue, NUM_IMAP, "IMAP account number must be correct");
-  const rssValue = Glean.mail.accountCount.rss.testGetValue();
-  Assert.equal(rssValue, NUM_RSS, "RSS account number must be correct");
   const noneValue = Glean.mail.accountCount.none.testGetValue();
   Assert.equal(noneValue, undefined, "Should not report Local Folders account");
 });

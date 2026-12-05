@@ -44,9 +44,9 @@ export const MailNotificationService = new (class {
     if (!this.useNewCountInBadge) {
       let total = 0;
       for (const server of MailServices.accounts.allServers) {
-        // Don't bother counting RSS or NNTP servers
+        // Don't bother counting NNTP servers
         const type = server.type;
-        if (type == "rss" || type == "nntp") {
+        if (type == "nntp") {
           continue;
         }
 
@@ -125,9 +125,6 @@ export const MailNotificationService = new (class {
 
     // If it's not a mail folder we don't count it by default
     if (!(folder.flags & Ci.nsMsgFolderFlags.Mail)) {
-      shouldCount.data = false;
-    } else if (folder.server?.type == "rss") {
-      // For whatever reason, RSS folders have the 'Mail' flag.
       shouldCount.data = false;
     } else if (
       folder.flags & Ci.nsMsgFolderFlags.SpecialUse &&

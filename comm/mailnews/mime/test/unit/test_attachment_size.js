@@ -229,7 +229,7 @@ add_task(async function test_rfc822_attachment() {
   });
 });
 
-// an external http link attachment (as constructed for feed enclosures) - no 'size' parm.
+// an external http link attachment - no 'size' parm.
 add_task(async function test_external_http_link_without_size() {
   await test_message_attachments({
     attachments: [
@@ -246,7 +246,7 @@ add_task(async function test_external_http_link_without_size() {
   });
 });
 
-// an external http link attachment (as constructed for feed enclosures) - file with 'size' parm.
+// an external http link attachment - file with 'size' parm.
 add_task(async function test_external_http_link_wit_file_size() {
   await test_message_attachments({
     attachments: [

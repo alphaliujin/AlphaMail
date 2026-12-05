@@ -66,7 +66,7 @@ const availableActions = [
     action: "mark-as-spam",
     l10nId: "mark-as-spam-action",
     isValidFor(message) {
-      return !["nntp", "rss"].includes(message.folder.server.type);
+      return message.folder.server.type != "nntp";
     },
     runAction(message) {
       message.folder.setJunkScoreForMessages(
@@ -330,11 +330,7 @@ export const MailNotificationManager = new (class {
       return;
     }
 
-    const prefBranch = Services.prefs.getBranch(
-      folder.server.type == "rss"
-        ? "mail.feed.play_sound"
-        : "mail.biff.play_sound"
-    );
+    const prefBranch = Services.prefs.getBranch("mail.biff.play_sound");
     if (prefBranch.getBoolPref("")) {
       MailNotificationManager.playSound(prefBranch);
     }

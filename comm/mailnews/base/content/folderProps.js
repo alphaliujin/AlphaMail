@@ -231,7 +231,6 @@ function folderPropsOnLoad() {
     [Ci.nsMsgFolderFlags.Newsgroup]: styles.getPropertyValue(
       "--folder-color-newsletter"
     ),
-    RSS: styles.getPropertyValue("--folder-color-rss"),
   };
   gDefaultColor = styles.getPropertyValue("--folder-color-folder");
 
@@ -275,15 +274,11 @@ function folderPropsOnLoad() {
 
     // Check the current folder name against known folder names to set the
     // correct default color, if needed.
-    if (window.arguments[0].serverType == "rss") {
-      gDefaultColor = folderColors.RSS;
-    } else {
-      const flags = gMsgFolder.flags;
-      for (const [key, value] of Object.entries(folderColors)) {
-        if (flags & key) {
-          gDefaultColor = value;
-          break;
-        }
+    const flags = gMsgFolder.flags;
+    for (const [key, value] of Object.entries(folderColors)) {
+      if (flags & key) {
+        gDefaultColor = value;
+        break;
       }
     }
 

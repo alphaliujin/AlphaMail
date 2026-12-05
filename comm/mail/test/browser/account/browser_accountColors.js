@@ -19,19 +19,11 @@ var { content_tab_e } = ChromeUtils.importESModule(
   "resource://testing-common/mail/ContentTabHelpers.sys.mjs"
 );
 
-var { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
-
 var { promise_new_window } = ChromeUtils.importESModule(
   "resource://testing-common/mail/WindowHelpers.sys.mjs"
 );
 
-var gPopAccount,
-  gOriginalAccountCount,
-  gFeedAccount,
-  gLocalAccount,
-  gComposeCtrl;
+var gPopAccount, gOriginalAccountCount, gLocalAccount, gComposeCtrl;
 
 add_setup(async function () {
   // Temporarily disable the new HTML color picker for this test.
@@ -54,21 +46,18 @@ add_setup(async function () {
   gPopAccount.incomingServer = popServer;
   gPopAccount.addIdentity(identity);
 
-  // Create a Feed account.
-  gFeedAccount = FeedUtils.createRssAccount("rss");
-
   // Get the local folder account.
   gLocalAccount = MailServices.accounts.findAccountForServer(
     MailServices.accounts.localFoldersServer
   );
-  if (gLocalAccount.identities.length == 0) {
+  if (!gLocalAccount.identities.length) {
     gLocalAccount.addIdentity(MailServices.accounts.createIdentity());
   }
 
   Assert.equal(
     MailServices.accounts.allServers.length,
-    gOriginalAccountCount + 2,
-    "there should be two more accounts"
+    gOriginalAccountCount + 1,
+    "there should be one more account"
   );
 
   const composePromise = promise_new_window("msgcompose");
@@ -82,10 +71,6 @@ registerCleanupFunction(async function () {
     MailServices.accounts.removeAccount(gPopAccount);
     gPopAccount = null;
   }
-  if (gFeedAccount) {
-    MailServices.accounts.removeAccount(gFeedAccount);
-    gFeedAccount = null;
-  }
   Assert.equal(
     MailServices.accounts.allServers.length,
     gOriginalAccountCount,
@@ -97,13 +82,6 @@ registerCleanupFunction(async function () {
 add_task(async function test_pop_account_color() {
   await open_advanced_settings(async function (tab) {
     await subtest_account_color(tab, gPopAccount);
-  });
-});
-
-add_task(async function test_feed_account_color() {
-  await open_advanced_settings(async function (tab) {
-    // Feed accounts don't have an identity to send email from.
-    await subtest_account_color(tab, gFeedAccount, true);
   });
 });
 

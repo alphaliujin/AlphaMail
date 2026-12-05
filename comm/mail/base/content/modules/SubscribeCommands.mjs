@@ -8,29 +8,21 @@ const { MailServices } = ChromeUtils.importESModule(
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
   MailUtils: "resource:///modules/MailUtils.sys.mjs",
 });
 
 /**
  * Determine whether the Subscribe... menu item can be enabled.
  *
- * @param {nsIMsgFolder} selectedFolder
  * @returns {boolean}
  */
-function IsSubscribeEnabled(selectedFolder) {
+function IsSubscribeEnabled() {
   // If there are any IMAP or News servers, we can show the dialog any time and
   // it will properly show those.
   for (const server of MailServices.accounts.allServers) {
     if (server.type == "imap" || server.type == "nntp") {
       return true;
     }
-  }
-
-  // RSS accounts use a separate Subscribe dialog that we can only show when
-  // such an account is selected.
-  if (lazy.FeedUtils.isFeedFolder(selectedFolder)) {
-    return true;
   }
 
   return false;
@@ -42,47 +34,15 @@ function IsSubscribeEnabled(selectedFolder) {
  * @param {nsIMsgFolder} selectedFolder
  */
 function MsgSubscribe(selectedFolder) {
-  if (lazy.FeedUtils.isFeedFolder(selectedFolder)) {
-    // Open feed subscription dialog.
-    openSubscriptionsDialog(selectedFolder);
-  } else {
-    // Open IMAP/NNTP subscription dialog.
-    window.browsingContext.topChromeWindow.openDialog(
-      "chrome://messenger/content/subscribe.xhtml",
-      "subscribe",
-      "chrome,modal,titlebar,resizable=yes",
-      {
-        folder: selectedFolder,
-        okCallback: SubscribeOKCallback,
-      }
-    );
-  }
-}
-
-/**
- * @param {nsIMsgFolder} selectedFolder
- */
-function openSubscriptionsDialog(selectedFolder) {
-  // Check for an existing feed subscriptions window and focus it.
-  const subscriptionsWindow = Services.wm.getMostRecentWindow(
-    "Mail:News-BlogSubscriptions"
+  window.browsingContext.topChromeWindow.openDialog(
+    "chrome://messenger/content/subscribe.xhtml",
+    "subscribe",
+    "chrome,modal,titlebar,resizable=yes",
+    {
+      folder: selectedFolder,
+      okCallback: SubscribeOKCallback,
+    }
   );
-
-  if (subscriptionsWindow) {
-    subscriptionsWindow.FeedSubscriptions.selectFolder(selectedFolder);
-    subscriptionsWindow.FeedSubscriptions.mView.tree.ensureRowIsVisible(
-      subscriptionsWindow.FeedSubscriptions.mView.selection.currentIndex
-    );
-
-    subscriptionsWindow.focus();
-  } else {
-    window.browsingContext.topChromeWindow.openDialog(
-      "chrome://messenger-newsblog/content/feed-subscriptions.xhtml",
-      "",
-      "centerscreen,chrome,dialog=no,resizable",
-      { folder: selectedFolder }
-    );
-  }
 }
 
 /**

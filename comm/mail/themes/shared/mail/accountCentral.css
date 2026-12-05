@@ -80,10 +80,6 @@ body {
     background-image: var(--account-central-folder);
   }
 
-  &[type="rss"] {
-    background-image: var(--account-central-rss);
-  }
-
   &[type="nntp"] {
     background-image: var(--account-central-globe);
     margin-block-start: 3px;
@@ -282,11 +278,6 @@ aside.settings-btn-container {
   background-image: var(--account-central-link);
 }
 
-#setupFeeds::before,
-#rssSubscriptionButton::before {
-  background-image: var(--account-central-rss);
-}
-
 #nntpSubscriptionButton::before {
   background-image: var(--account-central-globe);
 }
@@ -309,11 +300,6 @@ aside.settings-btn-container {
 
 #setupFilelink.btn-inline::before {
   background-image: var(--icon-link);
-}
-
-#setupFeeds.btn-inline::before,
-#rssSubscriptionButton.btn-inline::before {
-  background-image: var(--icon-rss);
 }
 
 #nntpSubscriptionButton.btn-inline::before {
@@ -437,4 +423,3 @@ aside.settings-btn-container {
 #filterButton::before {
   background-image: var(--icon-filter);
 }
-

@@ -36,11 +36,6 @@ class AccountHubStart extends HTMLElement {
       type: "ADDRESS_BOOK",
     },
     {
-      id: "feed",
-      l10n: "account-hub-feed-setup-button",
-      type: "FEED",
-    },
-    {
       id: "newsgroup",
       l10n: "account-hub-newsgroup-setup-button",
       type: "NNTP",

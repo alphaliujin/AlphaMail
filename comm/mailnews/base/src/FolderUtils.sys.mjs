@@ -245,9 +245,6 @@ function getFolderIcon(folder) {
       case "none":
         iconName = "folder.svg";
         break;
-      case "rss":
-        iconName = "rss.svg";
-        break;
       default:
         iconName = "mail.svg";
         break;

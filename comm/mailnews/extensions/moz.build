@@ -8,7 +8,6 @@ DIRS += [
     "mailviews",
     "bayesian-spam-filter",
     "offline-startup",
-    "newsblog",
     "fts3",
     "smime",
 ]

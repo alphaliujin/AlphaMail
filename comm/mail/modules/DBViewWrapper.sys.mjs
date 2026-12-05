@@ -1592,12 +1592,6 @@ DBViewWrapper.prototype = {
     );
   },
 
-  get isFeedFolder() {
-    return Boolean(
-      this.displayedFolder && this.displayedFolder.server.type == "rss"
-    );
-  },
-
   /**
    * @returns {boolean} true if the folder is an outgoing folder by virtue of
    *   being a sent mail folder, drafts folder, queue folder, or template folder,

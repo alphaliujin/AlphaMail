@@ -420,7 +420,6 @@ class nsMsgDBView : public nsIMsgDBView,
 
   // Server types for this view's folder
   bool mIsNews;       // We have special icons for news.
-  bool mIsRss;        // RSS affects enabling of junk commands.
   bool mIsXFVirtual;  // A virtual folder with multiple folders.
 
   bool mShowSizeInLines;    // For news we show lines instead of size when true.

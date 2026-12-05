@@ -31,7 +31,6 @@ MOZ_PKG_DUPEFLAGS = \
 MOZ_NONLOCALIZED_PKG_LIST = \
 	xpcom \
 	mail \
-	newsblog \
 	offline \
 	$(NULL)
 

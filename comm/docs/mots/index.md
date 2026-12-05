@@ -336,30 +336,6 @@ widths: 30 70
 ```
 
 
-#### Feeds
-
-
-```{list-table}
----
-stub-columns: 1
-widths: 30 70
----
-* - Owner(s)
-  -
-    * [Nobody (nobody)](https://people.mozilla.org/s?query=nobody)
-* - Peer(s)
-  -
-    * [Magnus Melin (mkmelin)](https://people.mozilla.org/s?query=mkmelin)
-* - Peer(s) Emeritus
-  - alta88
-* - Includes
-  -
-    * mailnews/extensions/newsblog/\*\*
-* - Bugzilla Components
-  - MailNews Core::Feed Reader
-```
-
-
 #### GloDa
 
 Global message database

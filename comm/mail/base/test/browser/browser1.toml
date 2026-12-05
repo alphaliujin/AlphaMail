@@ -58,5 +58,3 @@ run-if = [
 ["browser_dragMessageFilenames.js"]
 
 ["browser_dummyRow.js"]
-
-["browser_feedBodyDisplay.js"]

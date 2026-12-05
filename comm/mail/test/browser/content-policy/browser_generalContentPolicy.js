@@ -14,7 +14,6 @@
  * - Reply email compose window
  * - Forward email compose window
  * - Content tab
- * - Feed message
  */
 
 "use strict";
@@ -548,41 +547,6 @@ async function checkContentTab(test) {
 }
 
 /**
- * Check remote content is not blocked in feed message (flagged with
- * nsMsgMessageFlags::FeedMsg)
- *
- * @param {object} test
- */
-async function checkAllowFeedMsg(test) {
-  if (test.neverAllowed) {
-    return;
-  }
-  const msgDbHdr = addToFolder(
-    test.type + " test feed message",
-    msgBodyStart + test.body + msgBodyEnd,
-    folder
-  );
-  msgDbHdr.orFlags(Ci.nsMsgMessageFlags.FeedMsg);
-
-  // select the newly created message
-  const msgHdr = await select_click_row(gMsgNo, AccessibilityUtils);
-
-  Assert.equal(msgDbHdr, msgHdr);
-  await assert_selected_and_displayed(gMsgNo);
-
-  // Now check that the content hasn't been blocked
-  const messageDocument =
-    get_about_message().getMessagePaneBrowser().contentDocument;
-  if (
-    !(await test.checkForAllowed(messageDocument.getElementById("testelement")))
-  ) {
-    throw new Error(
-      test.type + " has been unexpectedly blocked in feed message content."
-    );
-  }
-}
-
-/**
  * Check remote content is not blocked for a sender with permissions.
  */
 async function checkAllowForSenderWithPerms(test) {
@@ -747,9 +711,6 @@ add_task(async function test_generalContentPolicy() {
 
     // Check allowed in content tab
     await checkContentTab(TESTS[i]);
-
-    // Check allowed in a feed message
-    await checkAllowFeedMsg(TESTS[i]);
 
     // Check per sender privileges.
     await checkAllowForSenderWithPerms(TESTS[i]);

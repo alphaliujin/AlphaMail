@@ -57,7 +57,7 @@
 
       <separator class="thin" />
 
-      <html:div id="offline.titlebox" hidefor="pop3,none,rss">
+      <html:div id="offline.titlebox" hidefor="pop3,none">
         <vbox>
           <checkbox
             hidefor="pop3,nntp,none"
@@ -70,7 +70,7 @@
           <description
             id="allFoldersOfflineNote"
             data-l10n-id="account-settings-save-all-messages-note"
-            hidefor="pop3,nntp,none,rss"
+            hidefor="pop3,nntp,none"
           />
 
           <separator class="thin" hidefor="pop3,nntp,none" />
@@ -101,24 +101,24 @@
         <html:fieldset id="diskspace.titlebox">
           <html:legend
             data-l10n-id="account-settings-download-limits"
-            hidefor="pop3,none,rss"
+            hidefor="pop3,none"
           />
 
           <description
             id="downloadLimitsDescription"
             data-l10n-id="account-settings-download-limits-description"
-            hidefor="pop3,nntp,none,rss"
+            hidefor="pop3,nntp,none"
           />
-          <description hidefor="pop3,imap,none,rss,ews"
+          <description hidefor="pop3,imap,none,ews"
             >&doNotDownloadNntp.label;</description
           >
-          <description hidefor="imap,nntp,none,rss,ews"
+          <description hidefor="imap,nntp,none,ews"
             >&doNotDownloadPop3Movemail.label;</description
           >
 
           <!-- IMAP and EWS Autosync Preference -->
           <radiogroup
-            hidefor="pop3,nntp,none,rss"
+            hidefor="pop3,nntp,none"
             id="autosyncSelect"
             class="indent"
             aria-describedby="downloadLimitsDescription"
@@ -167,7 +167,7 @@
             </hbox>
           </radiogroup>
 
-          <hbox align="center" class="indent" hidefor="rss">
+          <hbox align="center" class="indent">
             <checkbox
               hidefor="pop3,imap,none,ews"
               id="nntp.notDownloadRead"
@@ -177,7 +177,7 @@
             />
           </hbox>
 
-          <hbox align="center" class="indent" hidefor="none,rss">
+          <hbox align="center" class="indent" hidefor="none">
             <checkbox
               wsm_persist="true"
               id="offline.notDownload"
@@ -209,7 +209,7 @@
             />
           </hbox>
 
-          <hbox align="center" class="indent" hidefor="pop3,imap,none,rss,ews">
+          <hbox align="center" class="indent" hidefor="pop3,imap,none,ews">
             <checkbox
               wsm_persist="true"
               id="nntp.downloadMsg"
@@ -234,7 +234,7 @@
           </hbox>
 
           <vbox id="retention-settings-box" align="start">
-            <separator hidefor="none,rss" />
+            <separator hidefor="none" />
             <description
               id="retention-description"
               data-l10n-id="retention-description"
@@ -244,13 +244,13 @@
             <description
               id="retention-description-imap"
               data-l10n-id="account-settings-deletion-description-imap"
-              hidefor="pop3,nntp,none,rss"
+              hidefor="pop3,nntp,none"
             >
             </description>
             <description
               id="retention-description-pop"
               data-l10n-id="retention-description-pop"
-              hidefor="imap,nntp,none,rss,ews"
+              hidefor="imap,nntp,none,ews"
             >
             </description>
             <separator class="thin" />

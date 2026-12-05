@@ -467,6 +467,9 @@ function onAdvanced() {
           .incomingServer.serverURI;
 
       for (const account of MailServices.accounts.accounts) {
+        if (!account.incomingServer) {
+          continue;
+        }
         const accountValues = parent.getValueArrayFor(account);
         const type = parent.getAccountValue(
           account,
@@ -478,7 +481,7 @@ function onAdvanced() {
         );
         // Try to keep this list of account types not having Junk settings
         // synchronized with the list in AccountManager.js.
-        if (type != "nntp" && type != "rss" && type != "im") {
+        if (type != "nntp" && type != "im") {
           let spamActionTargetAccount = parent.getAccountValue(
             account,
             accountValues,

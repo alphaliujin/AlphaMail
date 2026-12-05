@@ -251,47 +251,6 @@
                         oncommand="top.MsgBodyAllParts()"/>
             </menupopup>
           </menu>
-          <menu id="otherActionsFeedBodyAs"
-                class="menu-iconic"
-                label="&bodyMenu.label;">
-            <menupopup id="hdrFeedBodyAsDropdown"
-                       onpopupshowing="InitOtherActionsViewBodyMenu(true);">
-              <menuitem id="otherActionsMenu_bodyFeedGlobalWebPage"
-                        type="radio"
-                        name="viewFeedSummaryGroup"
-                        label="&viewFeedWebPage.label;"
-                        observes="bodyFeedGlobalWebPage"
-                        oncommand="FeedMessageHandler.onSelectPref = 0"/>
-              <menuitem id="otherActionsMenu_bodyFeedGlobalSummary"
-                        type="radio"
-                        name="viewFeedSummaryGroup"
-                        label="&viewFeedSummary.label;"
-                        observes="bodyFeedGlobalSummary"
-                        oncommand="FeedMessageHandler.onSelectPref = 1"/>
-              <menuitem id="otherActionsMenu_bodyFeedPerFolderPref"
-                        type="radio"
-                        name="viewFeedSummaryGroup"
-                        label="&viewFeedSummaryFeedPropsPref.label;"
-                        observes="bodyFeedPerFolderPref"
-                        oncommand="FeedMessageHandler.onSelectPref = 2"/>
-              <menuseparator id="otherActionsMenu_viewFeedSummarySeparator"/>
-              <menuitem id="otherActionsMenu_bodyFeedSummaryAllowHTML"
-                        type="radio"
-                        name="viewFeedBodyHTMLGroup"
-                        label="&bodyAllowHTML.label;"
-                        oncommand="top.MsgBodyAllowHTML()"/>
-              <menuitem id="otherActionsMenu_bodyFeedSummarySanitized"
-                        type="radio"
-                        name="viewFeedBodyHTMLGroup"
-                        label="&bodySanitized.label;"
-                        oncommand="top.MsgBodySanitized()"/>
-              <menuitem id="otherActionsMenu_bodyFeedSummaryAsPlaintext"
-                        type="radio"
-                        name="viewFeedBodyHTMLGroup"
-                        label="&bodyAsPlaintext.label;"
-                        oncommand="top.MsgBodyAsPlaintext()"/>
-            </menupopup>
-          </menu>
           <menuseparator/>
           <menuitem id="messageHeaderMoreMenuCustomize"
                     class="menuitem-iconic"

@@ -18,8 +18,4 @@ menuitem.server {
   &[data-server-type="nntp"][data-server-secure="true"] {
     --menuitem-icon: var(--icon-globe-secure);
   }
-
-  &[data-server-type="rss"] {
-    --menuitem-icon: var(--icon-rss);
-  }
 }

@@ -21,8 +21,6 @@ var gSystemIntegrationDialog = {
 
   _newsCheckbox: null,
 
-  _rssCheckbox: null,
-
   _netThunderbirdCheckbox: null,
 
   _startupCheckbox: null,
@@ -33,7 +31,6 @@ var gSystemIntegrationDialog = {
     // initialize elements
     this._mailCheckbox = document.getElementById("checkMail");
     this._newsCheckbox = document.getElementById("checkNews");
-    this._rssCheckbox = document.getElementById("checkRSS");
     this._netThunderbirdCheckbox = document.getElementById(
       "checkNetThunderbird"
     );
@@ -51,7 +48,7 @@ var gSystemIntegrationDialog = {
 
     if (!calledFromPrefs) {
       // As an optimization, if we aren't already the default mail client,
-      // then pre-check that option for the user. We'll leave News and RSS alone.
+      // then pre-check that option for the user. We'll leave News alone.
       // Do this only if we are not called from the Preferences (Options) dialog.
       // In that case, the user may want to just check what the current state is.
       this._mailCheckbox.checked = true;
@@ -73,12 +70,6 @@ var gSystemIntegrationDialog = {
       this._shellSvc.isDefaultClient(false, this._shellSvc.NEWS);
     if (!this._newsCheckbox.disabled) {
       this._newsCheckbox.removeAttribute("tooltiptext");
-    }
-
-    this._rssCheckbox.checked = this._rssCheckbox.disabled =
-      this._shellSvc.isDefaultClient(false, this._shellSvc.RSS);
-    if (!this._rssCheckbox.disabled) {
-      this._rssCheckbox.removeAttribute("tooltiptext");
     }
 
     this._netThunderbirdCheckbox.disabled = this._shellSvc.isDefaultClient(
@@ -124,7 +115,7 @@ var gSystemIntegrationDialog = {
    * Called when the dialog is closed by any button.
    *
    * @param {boolean} aSetAsDefault - If true, set TB as the default application
-   *   for the checked actions (mail/news/rss). Otherwise do nothing.
+   *   for the checked actions (mail/news). Otherwise do nothing.
    */
   onDialogClose(aSetAsDefault) {
     // In all cases, save the user's decision for "always check at startup".
@@ -164,13 +155,6 @@ var gSystemIntegrationDialog = {
       !this._shellSvc.isDefaultClient(false, this._shellSvc.NEWS)
     ) {
       appTypes |= this._shellSvc.NEWS;
-    }
-
-    if (
-      this._rssCheckbox.checked &&
-      !this._shellSvc.isDefaultClient(false, this._shellSvc.RSS)
-    ) {
-      appTypes |= this._shellSvc.RSS;
     }
 
     if (

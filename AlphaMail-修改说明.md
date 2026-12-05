@@ -837,3 +837,59 @@ document.l10n.ready.then(() => {
 
 - `./mach build faster` 后重新打包，产物 `omni.ja` 中不再包含 `betaFeatures` 页面与引用；
 - 发布 DMG 的签名、公证与启动验证见第 9.2 节。
+
+---
+
+## 18. 收取点/RSS 模块移除
+
+“收取点”是 Thunderbird 的 RSS/Atom 订阅功能。本次按 `AlphaMail-收取点移除设计.md` 彻底移除该功能；macOS 与 Windows 共用同一套源码，功能行为一致。NNTP 新闻组、普通邮件、S/MIME 与本地文件夹均保留。
+
+### 18.1 模块与服务器类型
+
+- 删除 `comm/mailnews/extensions/newsblog/`（62 个文件，含 `FeedUtils`、Feed/FeedParser、订阅对话框、账户向导、覆盖层脚本、测试与资源）；
+- 删除 `nsRssIncomingServer`、`nsRssService` 的 C++ 实现，以及 `nsIRssIncomingServer.idl`、`nsIRssService.idl`、`nsINewsBlogFeedDownloader.idl`；
+- 从 `mailnews/local/{public,src}/moz.build`、`mailnews/local/src/components.conf`、`mailnews/extensions/moz.build`、`mail/installer/package-manifest.in`、`mail/installer/Makefile.in` 移除构建与打包接线；
+- 移除 `mail/locales/jar.mn` 的 `messenger-newsblog` 语言包注册，删除 en-US 的 newsblog 属性/DTD 与 `messenger/feeds.ftl`；
+- 删除主题中的 newsblog 样式与 feed 图标（`feeds.svg`、`feeds-folder.svg`、`rss.svg`、`folder-rss.svg`），同步清理 `shared/jar.inc.mn` 与各平台 `jar.mn`；
+- 从 `comm/mots.yaml`、`comm/docs/mots/index.md`、`comm/tools/lint/Generated.txt` 移除 Feeds 元数据与生成文件记录；
+- 本次共删除 87 个文件（newsblog 模块 62 个，RSS 服务器/IDL、主题样式与图标、测试及数据 25 个）。
+
+### 18.2 内核与系统集成特判
+
+- `nsMsgUtils` 删除 `IsRSSArticle()`；`FindServerForFolderURI` 不再回退到 `rss` 服务器；
+- `nsMsgContentPolicy` 删除 RSS 账户自动放行远程内容的分支与 `IsRSSArticle` 调用，普通邮件的手动放行、白名单与权限检查保持不变；
+- `nsLocalMailFolder` 删除 `GetNewMessages` 的 RSS 分支与 `GetIncomingServerType` 的 `rss` 回退；`nsLocalUtils` 删除 `nsGetMailboxServer` 的 rss 回退；
+- `nsMsgDBFolder` 删除 rss 排除垃圾过滤的特判；`nsMsgDBView` 删除 `mIsRss` 与 rss 垃圾控制判断；
+- 贝叶斯过滤器删除仅为 rss 摘要服务的 `iframe_to_div` 开关与转换逻辑；
+- macOS `Info.plist.in` 删除 `feed` URL scheme；`nsMacShellService`、`nsWindowsShellService`、`nsGNOMEShellService` 删除 RSS/feed 默认客户端处理与相关常量（Windows 安装器本身未注册 feed 协议，未修改 NSIS）；
+- `MessengerContentHandler` 删除外部 http/https/feed 链接自动订阅行为；`systemIntegrationDialog` 删除 RSS 复选框；`nsIShellService` 删除 `RSS` 常量。
+
+### 18.3 界面、主题与本地化
+
+- 文件 > 新建、应用菜单、账户中心起始页、账户管理器“添加账户”菜单删除 Feed 入口；账户中心移除 `setupFeeds` 与 `rssSubscriptionButton`；
+- 文件夹窗格移除“暂停更新/暂停所有更新”菜单项、feed 拖放订阅与 `folder-properties-changed` 刷新逻辑；
+- 邮件列表、消息头与“其他操作”菜单移除 Feed 专属列、Author 标签、正文显示方式、打开方式与回复按钮逻辑；搜索窗口删除 feed 打开/切换分支；
+- `FolderUtils`、`DBViewWrapper`、`ThreadPaneColumns`、`folder-menupopup`、`folderProps`、`virtualFolderProperties` 删除 rss 图标、颜色与属性；
+- 删除 `mail.feed.play_sound` 通知声音分支、rss 的垃圾邮件与钓鱼例外，以及 rss 的远程内容、归档、FCC 与扩展 API 特判；
+- en-US 与 zh-CN 快照同步删除所有 feed/RSS Fluent、DTD、properties 条目，包括 `feedsAcctType`、MAPI 的“默认收取点聚合器”、`folderContextPause*` 等残留；zh-CN 快照删除 `mail/chrome/messenger-newsblog/` 与 `mail/messenger/feeds.ftl`。
+
+### 18.4 兼容性处理
+
+- 保留 `nsMsgMessageFlags::FeedMsg`（0x40）与 `MorkParser` 的 `isFeedMsg` 映射，旧 feed 消息仍能正确解析；`AttachmentInfo` 继续限制旧 feed 消息的附件为 http(s)；
+- 保留 `nsMsgLocalStoreUtils` 对 `feeds.json`、`feeditems.json`、`feeds.rdf` 等旧数据文件的忽略规则；
+- 不迁移、不删除旧 RSS 账户或 `Mail/Feeds` 目录；服务器类型不再注册后，`nsMsgAccountManager` 会保留 `type=rss` 的账户项与首选项，`GetAccounts` 会过滤掉没有服务器的账户，因此旧账户不出现在界面中但配置得以保留；账户管理器通过 `FolderUtils.allAccountsSorted` 跳过此类账户；账户重排会把这类隐藏账户追加到列表末尾，不会因空服务器账户而失败；文件夹树、账户中心、Gloda、同步、二维码导出、遥测、迁移与扩展 API 增加空服务器守卫；新增 `test_accountMgrRemovedFeedType.js` 覆盖旧账户保留与重排行为；
+- 旧 RSS 账户不再参与默认账户选择；旧 feed 消息不再自动放行远程内容，需按普通邮件规则手动放行；
+- `comm/suite`（SeaMonkey）仍引用已删除的 `chrome://messenger-newsblog` 覆盖层，但 AlphaMail 不构建、不发布 SeaMonkey，属于已知残留；
+- Windows 与 macOS 共用本次修改；Windows 专属 `nsWindowsShellService.cpp` 的 RSS 分支已同步删除，但本机未编译 Windows 版本。
+
+### 18.5 验证
+
+- 构建：macOS（aarch64）全量 `./mach build` 通过（54 分 26 秒，`BUILD_EXIT=0`）；随后增量构建编译 `nsMsgAccountManager.cpp` 并重新链接 XUL，修改 `aboutMessage.js` 后再次增量构建，均 `BUILD_EXIT=0`；
+- 语言包：`./mach build langpack-zh-CN` 生成 `dist/mac/xpi/alphamail-163.0a1.zh-CN.langpack.xpi`（437 KB；移除 newsblog 语言资源后小于旧包 532 KB），已安装到 `dist/bin/distribution/extensions/locale-zh-CN/` 与 `AlphaMail.app/Contents/Resources/distribution/extensions/locale-zh-CN/`；
+- 全新 profile 启动：zh-CN 账户中心首启页只列出邮箱服务商，无收取点入口；`about:accountsettings` 账户设置页无 Feed 项；启动日志无 newsblog/RSS/feed 相关错误；
+- 旧 RSS profile 启动：`account1`（`server1.type=rss`）不出现在文件夹窗格、账户中心与账户设置侧栏；正常退出后 `mail.accountmanager.accounts` 仍为 `account1,account2`，`mail.server.server1.*` 首选项全部保留，旧账户未被删除；
+- 运行时发现并修复移除覆盖层暴露的隐式依赖：`aboutMessage.xhtml` 原先经 `newsblogOverlay.js` 获得全局 `MailE10SUtils`，移除后由 `aboutMessage.js` 自行导入 `resource:///modules/MailE10SUtils.sys.mjs`；修复后启动日志不再出现 `MailE10SUtils is not defined`（剩余 `moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs` 缺失告警为既有问题，与本改动无关）；
+- 自动化测试：`./mach test` 运行 10 个相关 xpcshell 用例（含新增 `test_accountMgrRemovedFeedType.js`，以及 `test_accountMgrCustomTypes.js`、`test_firstRun.js`、`test_remoteAddressBookUtils.js`、`test_qrExport.js`、`test_mime_emitter.js`、`test_attachment_size.js`、`test_copyFileMessageFeedFlag.js`、`test_pop3Client.js`、`test_shellService.js`），9 通过、1 跳过（`test_shellService.js` 在 macOS 由清单条件跳过）、0 失败；
+- 代码检查：修改的 C++（clang-format）与 JS（eslint）文件均 0 问题；
+- 产物检查：`dist/bin` 与 `chrome.manifest` 中无 `newsblog`、`feed-subscriptions`、`rss.svg`、`folder-rss.svg` 资源，`FeedUtils` 等模块不再打包；zh-CN langpack 内无 newsblog/feeds 条目；应用体积 373 MB（安装版旧构建 375 MB，构建状态不同，仅作参考）；
+- Windows：本次改动均位于共享源码，Windows 专属 `nsWindowsShellService.cpp` 与打包清单已同步修改，行为与 macOS 一致；本机未编译或运行 Windows 版本。

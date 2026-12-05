@@ -503,17 +503,6 @@ modules:
           owners_emeritus:
             - *leftmostcat
             - *babolivier
-      - name: Feeds
-        machine_name: feeds
-        includes:
-          - mailnews/extensions/newsblog/**
-        owners: [*nobody]
-        peers: [*mkmelin]
-        meta:
-          peers_emeritus:
-            - *alta88
-          components:
-            - MailNews Core::Feed Reader
       - name: GloDa
         machine_name: global_database
         description: Global message database

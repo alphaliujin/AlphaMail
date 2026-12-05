@@ -21,7 +21,7 @@ and [nsIMsgAccountManager](https://searchfox.org/comm-central/source/mailnews/ba
 
 An incoming server object contains the information needed to connect to a mail server, such as the
 hostname, port, and user name. There are various types: one for each supported mail or news
-protocol, one for RSS, and the "none" type for local folders.
+protocol, and the "none" type for local folders.
 
 It is also the starting point for accessing the folder tree, both programmatically and on the file
 system.

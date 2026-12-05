@@ -194,7 +194,7 @@ async function createAccountInBackend(config) {
       const defAccount = MailServices.accounts.defaultAccount;
       const defIdentity = defAccount.defaultIdentity;
       if (
-        defAccount.incomingServer.canBeDefaultServer &&
+        defAccount.incomingServer?.canBeDefaultServer &&
         defIdentity &&
         defIdentity.valid
       ) {
@@ -239,7 +239,7 @@ async function createAccountInBackend(config) {
   if (
     inServer.canBeDefaultServer &&
     (!MailServices.accounts.defaultAccount ||
-      !MailServices.accounts.defaultAccount.incomingServer.canBeDefaultServer)
+      !MailServices.accounts.defaultAccount.incomingServer?.canBeDefaultServer)
   ) {
     MailServices.accounts.defaultAccount = account;
   }
@@ -473,7 +473,7 @@ function checkOutgoingServerAlreadyExists(config) {
  */
 function checkAccountNameAlreadyExists(name) {
   return MailServices.accounts.accounts.some(
-    a => a.incomingServer.prettyName == name
+    a => a.incomingServer?.prettyName == name
   );
 }
 

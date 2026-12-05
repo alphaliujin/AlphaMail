@@ -87,13 +87,6 @@ const viewMenuData = {
   bodySanitized: {},
   bodyAsPlaintext: {},
   bodyAllParts: { hidden: true },
-  viewFeedSummary: { hidden: true },
-  bodyFeedGlobalWebPage: {},
-  bodyFeedGlobalSummary: {},
-  bodyFeedPerFolderPref: {},
-  bodyFeedSummaryAllowHTML: {},
-  bodyFeedSummarySanitized: {},
-  bodyFeedSummaryAsPlaintext: {},
   viewAttachmentsInlineMenuitem: { checked: true },
   pageSourceMenuItem: { disabled: true },
 };

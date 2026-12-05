@@ -317,7 +317,7 @@ add_task(async function enter_msg_hdr_toolbar() {
   // Make sure it loads.
   await assert_selected_and_displayed(window, curMessage);
 
-  // Some buttons may be disabled, for example for feed messages.
+  // Some buttons may be disabled.
   const archiveButton =
     aboutMessage.document.getElementById("hdrArchiveButton");
   archiveButton.disabled = true;

@@ -4,7 +4,6 @@
 
 /* global gSpacesToolbar */
 
-/* import-globals-from ../../../mailnews/extensions/newsblog/newsblogOverlay.js */
 /* import-globals-from globalOverlay.js */
 /* import-globals-from mailCommands.js */
 /* import-globals-from mailCore.js */
@@ -267,7 +266,6 @@ function view_init(event) {
 
   let accountCentralVisible;
   let folderPaneVisible;
-  let message;
   let messagePaneVisible;
   let quickFilterBarVisible;
   let threadPaneHeaderVisible;
@@ -275,8 +273,7 @@ function view_init(event) {
 
   const tab = document.getElementById("tabmail")?.currentTabInfo;
   if (tab?.mode.name == "mail3PaneTab") {
-    let chromeBrowser;
-    ({ chromeBrowser, message } = tab);
+    const { chromeBrowser } = tab;
     const { paneLayout, quickFilterBar, folderPane } =
       chromeBrowser.contentWindow;
     ({ accountCentralVisible, folderPaneVisible, messagePaneVisible } =
@@ -285,12 +282,9 @@ function view_init(event) {
     threadPaneHeaderVisible = true;
     isMultiSelection = folderPane.isMultiSelection;
   } else if (tab?.mode.name == "mailMessageTab") {
-    message = tab.message;
     messagePaneVisible = true;
     threadPaneHeaderVisible = false;
   }
-
-  const isFeed = FeedUtils.isFeedMessage(message);
 
   const qfbMenuItem = document.getElementById(
     "view_toolbars_popup_quickFilterBar"
@@ -363,13 +357,6 @@ function view_init(event) {
   // (aka "Mail Views") toolbar button in the main toolbar. (See bug 1563789.)
   var viewsToolbarButton = window.ViewPickerBinding?.isVisible;
   document.getElementById("viewMessageViewMenu").hidden = !viewsToolbarButton;
-
-  // Initialize the Message Body menuitem
-  document.getElementById("viewBodyMenu").hidden = isFeed;
-
-  // Initialize the Show Feed Summary menu
-  const viewFeedSummary = document.getElementById("viewFeedSummary");
-  viewFeedSummary.hidden = !isFeed;
 
   // Initialize the View Attachment Inline menu
   var viewAttachmentInline = Services.prefs.getBoolPref(
@@ -594,7 +581,6 @@ function InitMessageMenu() {
   const isNews =
     message?.folder?.flags & Ci.nsMsgFolderFlags.Newsgroup ||
     aboutMessage?.currentHeaderData?.newsgroups;
-  const isFeed = message && FeedUtils.isFeedMessage(message);
 
   // We show reply to Newsgroups only for news messages.
   document.getElementById("replyNewsgroupMainMenu").hidden = !isNews;
@@ -639,24 +625,6 @@ function InitMessageMenu() {
     ["cmd_newMsgFromTemplate", "cmd_editTemplateMsg"],
     Ci.nsMsgFolderFlags.Templates
   );
-
-  // Initialize the Open Message menuitem
-  var winType = document.documentElement.getAttribute("windowtype");
-  if (winType == "mail:3pane") {
-    document.getElementById("openMessageWindowMenuitem").hidden = isFeed;
-  }
-
-  // Initialize the Open Feed Message handler menu
-  const index = FeedMessageHandler.onOpenPref;
-  document
-    .getElementById("menu_openFeedMessage")
-    .children[index].toggleAttribute("checked", true);
-
-  const openRssMenu = document.getElementById("openFeedMessage");
-  openRssMenu.hidden = !isFeed;
-  if (winType != "mail:3pane") {
-    openRssMenu.hidden = true;
-  }
 
   // Disable the mark menu when there's no folder context, or when the
   // folder is a server root (which has no messages to mark). Use the
@@ -760,12 +728,6 @@ function InitViewHeadersMenu() {
 }
 
 function InitViewBodyMenu() {
-  let message;
-
-  const tab = document.getElementById("tabmail")?.currentTabInfo;
-  if (["mail3PaneTab", "mailMessageTab"].includes(tab?.mode.name)) {
-    message = tab.message;
-  }
   const html_as = Services.prefs.getIntPref("mailnews.display.html_as");
   const prefer_plaintext = Services.prefs.getBoolPref(
     "mailnews.display.prefer_plaintext"
@@ -773,19 +735,13 @@ function InitViewBodyMenu() {
   const disallow_classes = Services.prefs.getIntPref(
     "mailnews.display.disallow_mime_handlers"
   );
-  const isFeed = FeedUtils.isFeedMessage(message);
   const defaultIDs = [
     "bodyAllowHTML",
     "bodySanitized",
     "bodyAsPlaintext",
     "bodyAllParts",
   ];
-  const rssIDs = [
-    "bodyFeedSummaryAllowHTML",
-    "bodyFeedSummarySanitized",
-    "bodyFeedSummaryAsPlaintext",
-  ];
-  const menuIDs = isFeed ? rssIDs : defaultIDs;
+  const menuIDs = defaultIDs;
 
   if (disallow_classes > 0) {
     gDisallow_classes_no_html = disallow_classes;
@@ -833,23 +789,6 @@ function InitViewBodyMenu() {
     AllBodyParts_menuitem.toggleAttribute("checked", true);
   }
   // else (the user edited prefs/user.js) check none of the radio menu items
-
-  if (isFeed) {
-    const viewRssMenuItemIds = [
-      "bodyFeedGlobalWebPage",
-      "bodyFeedGlobalSummary",
-      "bodyFeedPerFolderPref",
-    ];
-    const checked = FeedMessageHandler.onSelectPref;
-    for (const [index, id] of viewRssMenuItemIds.entries()) {
-      document.getElementById(id).toggleAttribute("checked", index == checked);
-    }
-    const hideOptions = checked == FeedMessageHandler.kSelectOverrideWebPage;
-    AllowHTML_menuitem.hidden = hideOptions;
-    Sanitized_menuitem.hidden = hideOptions;
-    AsPlaintext_menuitem.hidden = hideOptions;
-    document.getElementById("viewFeedSummarySeparator").hidden = hideOptions;
-  }
 }
 
 function ShowMenuItem(id, showItem) {
@@ -979,9 +918,9 @@ function GetFirstSelectedMsgFolder() {
 function GetMessagesForInboxOnServer(server) {
   var inboxFolder = MailUtils.getInboxFolder(server);
 
-  // If the server doesn't support an inbox it could be an RSS server or some
-  // other server type. Just use the root folder and the server implementation
-  // can figure out what to do.
+  // If the server doesn't support an inbox it could be another server type.
+  // Just use the root folder and the server implementation can figure out what
+  // to do.
   if (!inboxFolder) {
     inboxFolder = server.rootFolder;
   }
@@ -994,18 +933,6 @@ function MsgGetMessage(folders) {
   if (MailOfflineMgr.isOnline() || MailOfflineMgr.getNewMail()) {
     GetFolderMessages(folders);
   }
-}
-
-function MsgPauseUpdates(selectedFolders = GetSelectedMsgFolders(), pause) {
-  // Pause single feed folder subscription updates, or all account updates if
-  // folder is the account folder.
-  const folder = selectedFolders.length ? selectedFolders[0] : null;
-  if (!FeedUtils.isFeedFolder(folder)) {
-    return;
-  }
-
-  FeedUtils.pauseFeedFolderUpdates(folder, pause, true);
-  Services.obs.notifyObservers(folder, "folder-properties-changed");
 }
 
 function MsgGetMessagesForAllServers(defaultServer) {
@@ -1537,7 +1464,7 @@ function GetMessagesForAllAuthenticatedAccounts() {
           );
           pop3Server = server.QueryInterface(Ci.nsIPop3IncomingServer);
         } else {
-          // get new messages on the server for imap or rss
+          // get new messages on the server for imap
           GetMessagesForInboxOnServer(server);
         }
       }

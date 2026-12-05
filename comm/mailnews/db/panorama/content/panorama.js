@@ -47,6 +47,9 @@ window.addEventListener("load", async function () {
 
   const folderList = document.body.querySelector("ul#folderList");
   for (const account of MailServices.accounts.accounts) {
+    if (!account.incomingServer) {
+      continue;
+    }
     addFolderToList(
       folderDB.getFolderByPath(account.incomingServer.key),
       folderList

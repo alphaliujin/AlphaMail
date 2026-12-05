@@ -48,13 +48,6 @@
                 "text": "A POP3 account."
               }
             ]
-          },
-          "rss": {
-            "annotations": [
-              {
-                "text": "A Feed account."
-              }
-            ]
           }
         }
       }

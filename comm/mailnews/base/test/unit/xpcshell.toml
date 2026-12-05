@@ -35,6 +35,8 @@ support-files = [
 
 ["test_accountMgrRemoveIncomingServer.js"]
 
+["test_accountMgrRemovedFeedType.js"]
+
 ["test_accountMgrUniqueServerKey.js"]
 
 ["test_acctRepair.js"]

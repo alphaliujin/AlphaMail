@@ -182,9 +182,6 @@ nsresult FormatStatusMessage(nsresult aStatus, const nsAString& aHost,
 // needed. Remote folder creation may finish asynchronously.
 nsresult GetOrCreateSpamFolder(const nsACString& uri);
 
-// Returns true if the nsIURI is a message under an RSS account
-nsresult IsRSSArticle(nsIURI* aMsgURI, bool* aIsRSSArticle);
-
 // helper functions to convert a 64bits PRTime into a 32bits value (compatible
 // time_t) and vice versa.
 void PRTime2Seconds(PRTime prTime, uint32_t* seconds);

@@ -45,12 +45,6 @@ const messageMenuData = {
   openConversationMenuitem: {
     disabled: [...nothingOrMultiSelected, "externalMessage"],
   },
-  openFeedMessage: { hidden: true },
-  menu_openFeedWebPage: { disabled: nothingSelected },
-  menu_openFeedSummary: { disabled: nothingSelected },
-  menu_openFeedWebPageInMessagePane: {
-    disabled: nothingSelected,
-  },
   msgAttachmentMenu: {
     disabled: [
       ...nothingOrMultiSelected,

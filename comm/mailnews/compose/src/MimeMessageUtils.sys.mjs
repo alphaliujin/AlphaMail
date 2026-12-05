@@ -163,7 +163,6 @@ export var MsgUtils = {
             folder &&
             folder.canFileMessages &&
             folder.server &&
-            folder.server.getStringValue("type") != "rss" &&
             userIdentity.fccReplyFollowsParent
           ) {
             fcc = folder.URI;

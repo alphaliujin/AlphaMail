@@ -117,10 +117,8 @@ MessageArchiver.prototype = {
         let archiveRecreateInbox;
 
         const [identity] = lazy.MailUtils.getIdentityForHeader(msgHdr);
-        if (!identity || msgHdr.folder.server.type == "rss") {
-          // If no identity, or a server (RSS) which doesn't have an identity
-          // and doesn't want the default unrelated identity value, figure
-          // this out based on the default identity prefs.
+        if (!identity) {
+          // If no identity, figure this out based on the default identity prefs.
           const enabled = Services.prefs.getBoolPref(
             "mail.identity.default.archive_enabled"
           );

@@ -36,8 +36,6 @@ nsMacShellService::IsDefaultClient(bool aStartupCheck, uint16_t aApps,
     *aIsDefaultClient &= isDefaultHandlerForProtocol(CFSTR("mailto"));
   if (aApps & nsIShellService::NEWS)
     *aIsDefaultClient &= isDefaultHandlerForProtocol(CFSTR("news"));
-  if (aApps & nsIShellService::RSS)
-    *aIsDefaultClient &= isDefaultHandlerForProtocol(CFSTR("feed"));
   if (aApps & nsIShellService::CALENDAR)
     *aIsDefaultClient &= isDefaultHandlerForProtocol(CFSTR("webcal"));
   if (aApps & nsIShellService::NET_THUNDERBIRD)
@@ -61,9 +59,6 @@ nsMacShellService::SetDefaultClient(bool aForAllUsers, uint16_t aApps) {
   }
   if (NS_SUCCEEDED(rv) && aApps & nsIShellService::NEWS) {
     rv = setAsDefaultHandlerForProtocol(CFSTR("news"));
-  }
-  if (NS_SUCCEEDED(rv) && aApps & nsIShellService::RSS) {
-    rv = setAsDefaultHandlerForProtocol(CFSTR("feed"));
   }
   if (NS_SUCCEEDED(rv) && aApps & nsIShellService::CALENDAR) {
     rv = setAsDefaultHandlerForProtocol(CFSTR("webcal"));

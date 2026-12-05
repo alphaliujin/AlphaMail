@@ -5,7 +5,6 @@
 classic.jar:
 % skin editor classic/1.0 %skin/classic/editor/
 % skin messenger classic/1.0 %skin/classic/messenger/
-% skin messenger-newsblog classic/1.0 %skin/classic/messenger-newsblog/
 #include ../shared/jar.inc.mn
   skin/classic/editor/EditorDialog.css                         (editor/EditorDialog.css)
   skin/classic/editor/icons/img-align-bottom.gif               (editor/img-align-bottom.gif)
@@ -46,7 +45,6 @@ classic.jar:
   skin/classic/messenger/icons/arrow/arrow-right.png           (mail/icons/arrow/arrow-right.png)
   skin/classic/messenger/icons/arrow/arrow-right-dim.png       (mail/icons/arrow/arrow-right-dim.png)
   skin/classic/messenger/icons/arrow/arrow-up.png              (mail/icons/arrow/arrow-up.png)
-  skin/classic/messenger-newsblog/feed-subscriptions.css       (mail/newsblog/feed-subscriptions.css)
   skin/classic/messenger/preferences/alwaysAsk.png             (mail/preferences/alwaysAsk.png)
   skin/classic/messenger/preferences/application.png           (mail/preferences/application.png)
   skin/classic/messenger/preferences/applications.css          (mail/preferences/applications.css)

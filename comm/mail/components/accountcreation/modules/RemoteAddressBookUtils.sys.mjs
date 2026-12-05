@@ -111,7 +111,8 @@ export const RemoteAddressBookUtils = {
       accounts.map(async account => {
         // Skip non-mail account types.
         if (
-          ["none", "rss", "nntp", "im"].includes(account.incomingServer.type)
+          !account.incomingServer ||
+          ["none", "nntp", "im"].includes(account.incomingServer.type)
         ) {
           return null;
         }

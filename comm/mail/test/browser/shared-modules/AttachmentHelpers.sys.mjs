@@ -111,7 +111,7 @@ export function create_deleted_attachment(filename, type) {
 }
 
 /**
- * Create the raw data for a feed enclosure attachment.
+ * Create the raw data for an external link attachment.
  *
  * @param {string} filename - The filename.
  * @param {string} type - The content type.

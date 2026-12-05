@@ -8,7 +8,6 @@ import { MailServices } from "resource:///modules/MailServices.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   openLinkExternally: "resource:///modules/LinkHelper.sys.mjs",
-  FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
   MailUtils: "resource:///modules/MailUtils.sys.mjs",
   MimeParser: "resource:///modules/mimeParser.sys.mjs",
   MorkParser: "resource:///modules/MorkParser.sys.mjs",
@@ -527,16 +526,6 @@ export class MessengerContentHandler {
             console.error(ex);
           }
         });
-      } else if (["http:", "https:", "feed:"].includes(url?.protocol)) {
-        // Only subscribe to remote feeds from external links.
-        const feedUrl = lazy.FeedUtils.unwrapFeedUrl(uri);
-        if (["http:", "https:"].includes(URL.parse(feedUrl)?.protocol)) {
-          getOrOpen3PaneWindow().then(() => {
-            lazy.FeedUtils.subscribeToFeed(feedUrl, null);
-          });
-        } else {
-          console.warn(`Not subscribing to feed with invalid url: ${uri}`);
-        }
       } else if (url?.protocol == "mid:") {
         getOrOpen3PaneWindow().then(() => {
           lazy.MailUtils.openMidUri(uri);

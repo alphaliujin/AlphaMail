@@ -8,7 +8,6 @@
  */
 
 /* import-globals-from ../../../../toolkit/content/contentAreaUtils.js */
-/* import-globals-from ../../../mailnews/extensions/newsblog/newsblogOverlay.js */
 /* import-globals-from ../../extensions/smime/content/msgHdrViewSMIMEOverlay.js */
 /* import-globals-from aboutMessage.js */
 /* import-globals-from editContactPanel.js */
@@ -768,13 +767,6 @@ var messageProgressListener = {
       }
     }
 
-    // Load feed web page if so configured. This entry point works for
-    // messagepane loads in 3pane folder tab, 3pane message tab, and the
-    // standalone message window.
-    if (!FeedMessageHandler.shouldShowSummary(gMessage, false)) {
-      FeedMessageHandler.setContent(gMessage, false);
-    }
-
     ShowMessageHeaderPane();
     // WARNING: This is the ONLY routine inside of the message Header Sink
     // that should trigger a reflow!
@@ -905,11 +897,7 @@ var messageProgressListener = {
     }
 
     const expandedfromLabel = document.getElementById("expandedfromLabel");
-    if (FeedUtils.isFeedMessage(gMessage)) {
-      expandedfromLabel.value = expandedfromLabel.getAttribute("valueAuthor");
-    } else {
-      expandedfromLabel.value = expandedfromLabel.getAttribute("valueFrom");
-    }
+    expandedfromLabel.value = expandedfromLabel.getAttribute("valueFrom");
 
     this.onEndHeaders();
   },
@@ -925,7 +913,6 @@ var messageProgressListener = {
       updateAttachmentsDisplayFn: updateAttachmentsDisplay,
     });
     currentAttachments.push(newAttachment);
-
   },
 
   addAttachmentField(field, value) {
@@ -1024,26 +1011,6 @@ var messageProgressListener = {
           att.contentType != "application/pgp-keys"
       )
     );
-
-    if (
-      currentAttachments.length &&
-      Services.prefs.getBoolPref("mail.inline_attachments") &&
-      FeedUtils.isFeedMessage(gMessage) &&
-      browser.contentDocument?.body
-    ) {
-      for (const img of browser.contentDocument.body.getElementsByClassName(
-        "moz-attached-image"
-      )) {
-        for (const attachment of currentAttachments) {
-          let partID = img.src.split("&part=")[1];
-          partID = partID ? partID.split("&")[0] : null;
-          if (attachment.partID && partID == attachment.partID) {
-            img.src = attachment.url;
-            break;
-          }
-        }
-      }
-    }
 
     // browser doesn't do this, but I thought it could be a useful thing to test out...
     // If the find bar is visible and we just loaded a new message, re-run
@@ -2393,15 +2360,6 @@ function HandleSelectedAttachments(action) {
  * @param {"open"|"save"|"saveAs"|"detach"|"delete"|"copyUrl"|"openFolder"} action - Action to take.
  */
 function HandleMultipleAttachments(attachments, action) {
-  // Feed message link attachments save handling.
-  if (
-    FeedUtils.isFeedMessage(gMessage) &&
-    (action == "save" || action == "saveAs")
-  ) {
-    saveLinkAttachmentsToFile(attachments);
-    return;
-  }
-
   if (action != "copyUrl") {
     // Exclude attachments we can't act on: 1) deleted ones, or 2) detached ones
     // with missing external files.
@@ -2500,44 +2458,6 @@ function HandleMultipleAttachments(attachments, action) {
   }
 }
 
-/**
- * Link attachments are passed as an array of AttachmentInfo objects. This
- * is meant to download http link content using the browser method.
- *
- * @param {AttachmentInfo[]} aAttachmentInfoArray - Array of attachmentInfo.
- */
-async function saveLinkAttachmentsToFile(aAttachmentInfoArray) {
-  for (const attachment of aAttachmentInfoArray) {
-    if (!attachment.hasFile || attachment.message != gMessage) {
-      continue;
-    }
-
-    const empty = await attachment.isEmpty();
-    if (empty) {
-      continue;
-    }
-
-    // internalSave() is part of saveURL() internals...
-    internalSave(
-      attachment.url, // aURL,
-      null, // aOriginalUrl,
-      undefined, // aDocument,
-      attachment.name, // aDefaultFileName,
-      undefined, // aContentDisposition,
-      undefined, // aContentType,
-      undefined, // aShouldBypassCache,
-      undefined, // aFilePickerTitleKey,
-      undefined, // aChosenData,
-      undefined, // aReferrer,
-      undefined, // aCookieJarSettings,
-      document, // aInitiatingDocument,
-      undefined, // aSkipPrompt,
-      undefined, // aCacheKey,
-      undefined // aIsContentWindowPrivate
-    );
-  }
-}
-
 // See attachmentBucketDNDObserver, which should have the same logic.
 const attachmentListDNDObserver = {
   onDragStart(event) {
@@ -2623,18 +2543,11 @@ function onShowOtherActionsPopup() {
     }
   }
 
-  // Check if the current message is feed or not.
-  const isFeed = FeedUtils.isFeedMessage(gMessage);
-
-  document.getElementById("otherActionsCopyMessageLink").hidden = isFeed;
   document.getElementById("otherActionsCopyNewsLink").hidden =
     !currentHeaderData.newsgroups;
-
-  document.getElementById("otherActionsMessageBodyAs").hidden = isFeed;
-  document.getElementById("otherActionsFeedBodyAs").hidden = !isFeed;
 }
 
-function InitOtherActionsViewBodyMenu(isFeed = false) {
+function InitOtherActionsViewBodyMenu() {
   const html_as = Services.prefs.getIntPref("mailnews.display.html_as");
   const prefer_plaintext = Services.prefs.getBoolPref(
     "mailnews.display.prefer_plaintext"
@@ -2648,12 +2561,7 @@ function InitOtherActionsViewBodyMenu(isFeed = false) {
     "otherActionsMenu_bodyAsPlaintext",
     "otherActionsMenu_bodyAllParts",
   ];
-  const kRssIDs = [
-    "otherActionsMenu_bodyFeedSummaryAllowHTML",
-    "otherActionsMenu_bodyFeedSummarySanitized",
-    "otherActionsMenu_bodyFeedSummaryAsPlaintext",
-  ];
-  const menuIDs = isFeed ? kRssIDs : kDefaultIDs;
+  const menuIDs = kDefaultIDs;
 
   if (disallow_classes > 0) {
     window.top.gDisallow_classes_no_html = disallow_classes;
@@ -2700,26 +2608,6 @@ function InitOtherActionsViewBodyMenu(isFeed = false) {
     AllBodyParts_menuitem.toggleAttribute("checked", true);
   }
   // else (the user edited prefs/user.js) check none of the radio menu items
-
-  if (isFeed) {
-    const viewRssMenuItemIds = [
-      "otherActionsMenu_bodyFeedGlobalWebPage",
-      "otherActionsMenu_bodyFeedGlobalSummary",
-      "otherActionsMenu_bodyFeedPerFolderPref",
-    ];
-    const checked = FeedMessageHandler.onSelectPref;
-    for (const [index, id] of viewRssMenuItemIds.entries()) {
-      document.getElementById(id).toggleAttribute("checked", index == checked);
-    }
-    // Unlike the global menu we use the variable here to possibly have the
-    // value relevant to the current mode if the per folder option is selected.
-    AllowHTML_menuitem.hidden = !FeedMessageHandler.gShowSummary;
-    Sanitized_menuitem.hidden = !FeedMessageHandler.gShowSummary;
-    AsPlaintext_menuitem.hidden = !FeedMessageHandler.gShowSummary;
-    document.getElementById(
-      "otherActionsMenu_viewFeedSummarySeparator"
-    ).hidden = !FeedMessageHandler.gShowSummary;
-  }
 }
 
 /**
@@ -3019,7 +2907,7 @@ const gMessageHeader = {
     )
       ? gFolder.server
       : MailServices.accounts.accounts.find(
-          account => account.incomingServer.type == "nntp"
+          account => account.incomingServer?.type == "nntp"
         )?.incomingServer;
     return server?.QueryInterface(Ci.nsINntpIncomingServer);
   },
@@ -3503,12 +3391,6 @@ function IsReplyAllEnabled() {
     // reply to the sender and the newsgroup.
     return true;
   }
-  if (FeedUtils.isFeedMessage(gMessage)) {
-    // If we're in an rss item, we never want to ReplyAll, because there's
-    // usually no-one useful to reply to.
-    return false;
-  }
-
   let addresses =
     gMessage.author + "," + gMessage.recipients + "," + gMessage.ccList;
 
@@ -3580,9 +3462,6 @@ function UpdateReplyButtons() {
   if (currentHeaderData.newsgroups) {
     // News messages always default to the "followup" dual-button.
     buttonToShow = "followup";
-  } else if (FeedUtils.isFeedMessage(gMessage)) {
-    // RSS items hide all the reply buttons.
-    buttonToShow = null;
   } else if (IsReplyListEnabled()) {
     // Mail messages show the "reply" button (not the dual-button) and
     // possibly the "reply all" and "reply list" buttons.
@@ -3608,9 +3487,7 @@ function UpdateReplyButtons() {
 
   const replyToSenderButton = document.getElementById("hdrReplyToSenderButton");
   if (replyToSenderButton) {
-    if (FeedUtils.isFeedMessage(gMessage)) {
-      replyToSenderButton.hidden = true;
-    } else if (smartReplyButton) {
+    if (smartReplyButton) {
       replyToSenderButton.hidden =
         buttonToShow == "reply" || buttonToShow == "followup";
     } else {

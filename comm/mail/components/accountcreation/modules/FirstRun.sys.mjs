@@ -22,7 +22,7 @@ export function isFirstRun() {
   if (
     MailServices.accounts.accounts.some(
       account =>
-        account.incomingServer.valid &&
+        account.incomingServer?.valid &&
         (!account.identities.length ||
           account.identities.some(identity => identity.valid))
     )

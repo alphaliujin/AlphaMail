@@ -307,15 +307,6 @@ body {
       content: var(--icon-globe-secure);
     }
 
-    &[data-server-type="rss"] > .container > .icon {
-      content: var(--icon-rss);
-    }
-
-    &[data-server-type="rss"] > ul > li:not([data-folder-type], [data-is-busy="true"], [data-has-error="true"]) .icon {
-      --icon-color: currentColor;
-      fill: var(--icon-color);
-    }
-
     &[data-folder-type="archive"] > .container > .icon {
       content: var(--icon-archive);
       --icon-color: var(--folder-color-archive);

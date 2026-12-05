@@ -17,7 +17,6 @@
 
   const lazy = {};
   ChromeUtils.defineESModuleGetters(lazy, {
-    FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
     FolderUtils: "resource:///modules/FolderUtils.sys.mjs",
     MailUtils: "resource:///modules/MailUtils.sys.mjs",
   });
@@ -98,7 +97,7 @@
             if (folder.isServer && folder.server.type != "none") {
               return true;
             }
-            if (folder.server.type == "nntp" || folder.server.type == "rss") {
+            if (folder.server.type == "nntp") {
               return true;
             }
             return false;
@@ -144,18 +143,6 @@
           search(folder) {
             if (
               !folder.server.canSearchMessages ||
-              folder.getFlag(Ci.nsMsgFolderFlags.Virtual)
-            ) {
-              return false;
-            }
-            return true;
-          },
-
-          // Folders that can subscribe feeds.
-          feeds(folder) {
-            if (
-              folder.server.type != "rss" ||
-              folder.getFlag(Ci.nsMsgFolderFlags.Trash) ||
               folder.getFlag(Ci.nsMsgFolderFlags.Virtual)
             ) {
               return false;
@@ -914,7 +901,6 @@
         attributes.IsServer = folder.isServer;
         attributes.IsSecure = folder.server.isSecure;
         attributes.ServerType = folder.server.type;
-        attributes.IsFeedFolder = !!lazy.FeedUtils.getFeedUrlsInFolder(folder);
 
         return attributes;
       }
@@ -1004,10 +990,6 @@
           menulist.setAttribute(
             "SpecialFolder",
             folder ? lazy.FolderUtils.getSpecialFolderString(folder) : "none"
-          );
-          menulist.setAttribute(
-            "IsFeedFolder",
-            Boolean(folder && lazy.FeedUtils.getFeedUrlsInFolder(folder))
           );
         }
 

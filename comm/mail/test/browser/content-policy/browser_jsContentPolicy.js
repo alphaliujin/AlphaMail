@@ -3,9 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Tests whether JavaScript in a local/remote message works. The test
- * mailnews/extensions/newsblog/test/browser/browser_feedDisplay.js does the
- * same thing for feeds.
+ * Tests whether JavaScript in a local/remote message works.
  */
 
 "use strict";

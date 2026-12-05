@@ -480,8 +480,8 @@ nsMsgContentPolicy::ShouldLoad(nsIURI* aContentLocation, nsILoadInfo* aLoadInfo,
     }
     return acceptContent();
   }
-  *aDecision = ShouldAcceptRemoteContentForMsgHdr(msgHdr, aRequestingLocation,
-                                                  aContentLocation);
+  *aDecision =
+      ShouldAcceptRemoteContentForMsgHdr(msgHdr, aContentLocation);
   if (*aDecision == nsIContentPolicy::REJECT_REQUEST) {
     return rejectContentAndNotify();
   }
@@ -631,13 +631,11 @@ bool nsMsgContentPolicy::ShouldBlockUnexposedProtocol(
  * will go through the list of remote content blocking criteria:
  *
  * #1 Allow if there is a db header for a manual override.
- * #2 Allow if the message is in an RSS folder.
- * #3 Allow if the domain for the remote image in our white list.
- * #4 Allow if the author has been specifically white listed.
+ * #2 Allow if the domain for the remote image in our white list.
+ * #3 Allow if the author has been specifically white listed.
  */
 int16_t nsMsgContentPolicy::ShouldAcceptRemoteContentForMsgHdr(
-    nsIMsgDBHdr* aMsgHdr, nsIURI* aRequestingLocation,
-    nsIURI* aContentLocation) {
+    nsIMsgDBHdr* aMsgHdr, nsIURI* aContentLocation) {
   if (!aMsgHdr) return static_cast<int16_t>(nsIContentPolicy::REJECT_REQUEST);
 
   // Case #1, check the db hdr for the remote content policy on this particular
@@ -645,19 +643,15 @@ int16_t nsMsgContentPolicy::ShouldAcceptRemoteContentForMsgHdr(
   uint32_t remoteContentPolicy = kNoRemoteContentPolicy;
   aMsgHdr->GetUint32Property("remoteContentPolicy", &remoteContentPolicy);
 
-  // Case #2, check if the message is in an RSS folder
-  bool isRSS = false;
-  IsRSSArticle(aRequestingLocation, &isRSS);
-
-  // Case #3, the domain for the remote image is in our white list
+  // Case #2, the domain for the remote image is in our white list
   bool trustedDomain = IsTrustedDomain(aContentLocation);
 
-  // Case 4 means looking up items in the permissions database. So if
+  // Case 3 means looking up items in the permissions database. So if
   // either of the two previous items means we load the data, just do it.
-  if (isRSS || remoteContentPolicy == kAllowRemoteContent || trustedDomain)
+  if (remoteContentPolicy == kAllowRemoteContent || trustedDomain)
     return nsIContentPolicy::ACCEPT;
 
-  // Case #4, author is in our white list..
+  // Case #3, author is in our white list..
   bool allowForSender = GetRemoteContentPermissionForSender(aMsgHdr) ==
                         nsIPermissionManager::ALLOW_ACTION;
 
@@ -715,7 +709,7 @@ void nsMsgContentPolicy::ComposeShouldLoad(nsIMsgCompose* aMsgCompose,
     rv = GetMsgDBHdrFromURI(originalMsgURI, getter_AddRefs(msgHdr));
     NS_ENSURE_SUCCESS_VOID(rv);
     *aDecision =
-        ShouldAcceptRemoteContentForMsgHdr(msgHdr, nullptr, aContentLocation);
+        ShouldAcceptRemoteContentForMsgHdr(msgHdr, aContentLocation);
 
     if (!aOriginatorLocation->GetSpecOrDefault().EqualsLiteral(
             "about:blank?compose")) {

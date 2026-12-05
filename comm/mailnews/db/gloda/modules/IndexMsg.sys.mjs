@@ -1889,7 +1889,7 @@ export var GlodaMsgIndexer = {
    * @param {nsIMsgAccount} aAccount - Account to index.
    */
   indexAccount(aAccount) {
-    const rootFolder = aAccount.incomingServer.rootFolder;
+    const rootFolder = aAccount.incomingServer?.rootFolder;
     if (rootFolder instanceof Ci.nsIMsgFolder) {
       this._log.info("Queueing account folders for indexing: " + aAccount.key);
 

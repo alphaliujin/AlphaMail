@@ -90,7 +90,7 @@ function onCancel() {
   }
   var firstInvalidAccount = getInvalidAccounts(
     MailServices.accounts.accounts
-  ).find(account => account.incomingServer.type == "nntp");
+  ).find(account => account.incomingServer?.type == "nntp");
   var closeWizard = true;
 
   // if the user cancels the the wizard when it pops up because of
@@ -174,7 +174,6 @@ function FinishAccount() {
       dump("Error saving account info: " + ex + "\n");
     }
     const openerWindow = window.opener.top;
-    // The following block is the same as in feedAccountWizard.js.
     if ("selectServer" in openerWindow) {
       // Opened from Account Settings.
       openerWindow.selectServer(gCurrentAccount.incomingServer);
@@ -439,7 +438,7 @@ function verifyLocalFoldersAccount() {
 function checkForInvalidAccounts() {
   var firstInvalidAccount = getInvalidAccounts(
     MailServices.accounts.accounts
-  ).find(account => account.incomingServer.type == "nntp");
+  ).find(account => account.incomingServer?.type == "nntp");
 
   if (firstInvalidAccount) {
     var pageData = GetPageData();

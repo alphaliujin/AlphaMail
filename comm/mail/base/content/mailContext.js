@@ -18,9 +18,6 @@ var { XPCOMUtils } = ChromeUtils.importESModule(
 var { openLinkExternally, openWebSearch } = ChromeUtils.importESModule(
   "resource:///modules/LinkHelper.sys.mjs"
 );
-var { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 
 ChromeUtils.defineESModuleGetters(this, {
   MailUtils: "resource:///modules/MailUtils.sys.mjs",
@@ -436,10 +433,7 @@ var mailContextMenu = {
 
     setSingleSelection(
       "mailContext-copyMessageLink",
-      !onSpecialItem &&
-        numSelectedMessages == 1 &&
-        !isDummyMessage &&
-        !FeedUtils.isFeedMessage(message)
+      !onSpecialItem && numSelectedMessages == 1 && !isDummyMessage
     );
     setSingleSelection("mailContext-copyNewsLink", !!isNewsgroup);
 

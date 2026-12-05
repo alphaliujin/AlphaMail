@@ -41,16 +41,6 @@ static nsresult nsGetMailboxServer(const char* uriStr,
     return rv;
   }
 
-  // if that fails, look for the rss hosts matching the given hostname
-  nsCOMPtr<nsIMsgIncomingServer> rss_server;
-  rv = NS_MutateURI(url).SetScheme("rss"_ns).Finalize(url);
-  NS_ENSURE_SUCCESS(rv, rv);
-  rv = accountManager->FindServerByURI(url, getter_AddRefs(rss_server));
-  if (NS_SUCCEEDED(rv)) {
-    rss_server.forget(aResult);
-    return rv;
-  }
-
   // if that fails, look for the pop hosts matching the given hostname
   nsCOMPtr<nsIMsgIncomingServer> server;
   if (NS_FAILED(rv)) {

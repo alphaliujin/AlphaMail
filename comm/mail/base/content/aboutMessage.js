@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, you can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/* globals MailE10SUtils */
-
 // mailCommon.js
 /* globals commandController, DBViewWrapper, dbViewWrapperListener,
      nsMsgViewIndex_None, TreeSelection */
@@ -17,6 +15,9 @@
 
 var { MailServices } = ChromeUtils.importESModule(
   "resource:///modules/MailServices.sys.mjs"
+);
+var { MailE10SUtils } = ChromeUtils.importESModule(
+  "resource:///modules/MailE10SUtils.sys.mjs"
 );
 var { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
@@ -419,7 +420,6 @@ var preferenceObserver = {
     "mailnews.display.html_as",
     "mailnews.display.prefer_plaintext",
     "mailnews.headers.showReferences",
-    "rss.show.summary",
   ],
 
   init() {

@@ -810,6 +810,9 @@ async function loadStartFolder(initialUri) {
       }
 
       defaultServer = defaultAccount.incomingServer;
+      if (!defaultServer) {
+        return;
+      }
       var rootMsgFolder = defaultServer.rootMsgFolder;
 
       startFolder = rootMsgFolder;

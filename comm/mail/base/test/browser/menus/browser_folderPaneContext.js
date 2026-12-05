@@ -2,9 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, you can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 const { MessageGenerator } = ChromeUtils.importESModule(
   "resource://testing-common/mailnews/MessageGenerator.sys.mjs"
 );
@@ -15,8 +12,8 @@ const { VirtualFolderHelper } = ChromeUtils.importESModule(
   "resource:///modules/VirtualFolderWrapper.sys.mjs"
 );
 
-const servers = ["server", "nntpRoot", "rssRoot"];
-const realFolders = ["plain", "inbox", "junk", "trash", "rssFeed"];
+const servers = ["server", "nntpRoot"];
+const realFolders = ["plain", "inbox", "junk", "trash"];
 const virtualFolders = ["virtual", "virtualFiltered"];
 const folders = [...realFolders, ...virtualFolders];
 
@@ -28,36 +25,34 @@ const helper = new ContextMenuTestHelper(
   "folderPaneContext",
   {
     "folderPaneContext-getMessages": {
-      shown: [...servers, "nntpGroup", "rssFeed"],
+      shown: [...servers, "nntpGroup"],
     },
-    "folderPaneContext-pauseAllUpdates": { shown: ["rssRoot"] },
-    "folderPaneContext-pauseUpdates": { shown: ["rssFeed"] },
     "folderPaneContext-openNewTab": {},
     "folderPaneContext-openNewWindow": {},
     "folderPaneContext-searchMessages": {
       shown: [...servers, ...realFolders, "nntpGroup"],
     },
     "folderPaneContext-subscribe": {
-      shown: ["nntpRoot", "rssRoot", "rssFeed"],
+      shown: ["nntpRoot"],
     },
     "folderPaneContext-newsUnsubscribe": { shown: ["nntpGroup"] },
-    "folderPaneContext-new": { shown: ["server", "rssRoot", ...realFolders] },
+    "folderPaneContext-new": { shown: ["server", ...realFolders] },
     "folderPaneContext-remove": {
-      shown: ["plain", ...virtualFolders, "rssFeed", "multiselect-plain"],
+      shown: ["plain", ...virtualFolders, "multiselect-plain"],
     },
     "folderPaneContext-rename": {
-      shown: ["plain", ...virtualFolders, "rssFeed"],
+      shown: ["plain", ...virtualFolders],
     },
     "folderPaneContext-moveMenu": {
-      shown: ["plain", ...virtualFolders, "rssFeed", "multiselect-plain"],
+      shown: ["plain", ...virtualFolders, "multiselect-plain"],
     },
     "folderPaneContext-copyMenu": {
-      shown: ["plain", "rssFeed", "multiselect-plain"],
+      shown: ["plain", "multiselect-plain"],
     },
     "folderPaneContext-compact": {
       shown: [...realFolders, "multiselect-plain", "multiselect"],
     },
-    "folderPaneContext-compactAll": { shown: ["server", "rssRoot"] },
+    "folderPaneContext-compactAll": { shown: ["server"] },
     "folderPaneContext-markMailFolderAllRead": {
       hidden: [...servers, "virtualFiltered", "nntpGroup", "tags"],
     },
@@ -94,7 +89,6 @@ let rootFolder,
   virtualFolder,
   virtualFilteredFolder;
 let nntpRootFolder, nntpGroupFolder;
-let rssRootFolder, rssFeedFolder, rssTrashFolder;
 let tagsFolder;
 let unifiedFolder;
 
@@ -179,19 +173,6 @@ add_setup(async function () {
     "folder.pane.context.newsgroup"
   );
 
-  const rssAccount = FeedUtils.createRssAccount("rss");
-  rssRootFolder = rssAccount.incomingServer.rootFolder;
-  FeedUtils.subscribeToFeed(
-    "https://example.org/browser/comm/mail/base/test/browser/files/rss.xml?folderPaneContext",
-    rssRootFolder,
-    null
-  );
-  await TestUtils.waitForCondition(() => rssRootFolder.subFolders.length == 2);
-  rssFeedFolder = rssRootFolder.getChildNamed("Test Feed");
-  rssTrashFolder = rssRootFolder
-    .getFolderWithFlags(Ci.nsMsgFolderFlags.Trash)
-    .QueryInterface(Ci.nsIMsgLocalMailFolder);
-
   about3Pane.folderPane.activeModes = ["all", "tags", "smart"];
   tagsFolder =
     about3Pane.folderPane._modes.tags._smartMailbox.tagsFolder.subFolders[0];
@@ -201,7 +182,6 @@ add_setup(async function () {
   registerCleanupFunction(() => {
     MailServices.accounts.removeAccount(account, false);
     MailServices.accounts.removeAccount(nntpAccount, false);
-    MailServices.accounts.removeAccount(rssAccount, false);
     about3Pane.folderPane.activeModes = ["all"];
   });
 });
@@ -229,10 +209,6 @@ add_task(async function testShownItems() {
   await rightClickOn(nntpRootFolder, "nntpRoot");
   leftClickOn(nntpGroupFolder);
   await rightClickOn(nntpGroupFolder, "nntpGroup");
-  leftClickOn(rssRootFolder);
-  await rightClickOn(rssRootFolder, "rssRoot");
-  leftClickOn(rssFeedFolder);
-  await rightClickOn(rssFeedFolder, "rssFeed");
   leftClickOn(tagsFolder);
   await rightClickOn(tagsFolder, "tags");
   leftClickOn(unifiedFolder);
@@ -247,8 +223,6 @@ add_task(async function testShownItems() {
   await rightClickOn(junkFolder, "junk");
   await rightClickOn(trashFolder, "trash");
   await rightClickOn(virtualFolder, "virtual");
-  await rightClickOn(rssRootFolder, "rssRoot");
-  await rightClickOn(rssFeedFolder, "rssFeed");
   await rightClickOn(tagsFolder, "tags");
   await rightClickOn(unifiedFolder, "unified");
 
@@ -260,11 +234,6 @@ add_task(async function testShownItems() {
   leftClickOn(plainFolder);
   leftClickOn(inboxSubfolder, { accelKey: true });
   await rightClickOn(plainFolder, "multiselect-plain");
-  leftClickOn(inboxFolder, { accelKey: true });
-  leftClickOn(trashFolder, { accelKey: true });
-  leftClickOn(virtualFolder, { accelKey: true });
-  leftClickOn(rssFeedFolder, { accelKey: true });
-  await rightClickOn(rssFeedFolder, "multiselect-minimal");
 });
 
 /**
@@ -676,15 +645,6 @@ add_task(async function testMarkAllRead() {
   );
   checkUnreadCount(nntpGroupFolder, 0);
 
-  // Mark an RSS feed as read.
-
-  checkUnreadCount(rssFeedFolder, 1);
-  await rightClickAndActivate(
-    rssFeedFolder,
-    "folderPaneContext-markMailFolderAllRead"
-  );
-  checkUnreadCount(rssFeedFolder, 0);
-
   // Mark the unified inbox as read.
 
   const smartServer = getSmartServer();
@@ -791,11 +751,6 @@ add_task(async function testEmpty() {
       .makeMessages({ count: 4 })
       .map(message => message.toMessageString())
   );
-  rssTrashFolder.addMessageBatch(
-    generator
-      .makeMessages({ count: 5 })
-      .map(message => message.toMessageString())
-  );
   junkFolder.addMessageBatch(
     generator
       .makeMessages({ count: 6 })
@@ -816,7 +771,7 @@ add_task(async function testEmpty() {
 
   Assert.deepEqual(
     VirtualFolderHelper.wrapVirtualFolder(smartTrashFolder).searchFolders,
-    [trashFolder, rssTrashFolder],
+    [trashFolder],
     "smart trash folder should still search the real trash folders"
   );
 
@@ -830,18 +785,6 @@ add_task(async function testEmpty() {
     trashFolder.getTotalMessages(false),
     0,
     "trash folder should be emptied from smart trash empty"
-  );
-
-  // The empty operation is async; wait until it’s really done.
-  await TestUtils.waitForCondition(
-    () => rssTrashFolder.getTotalMessages(false) === 0,
-    "waiting for trash empty to complete via smart trash empty"
-  );
-
-  Assert.equal(
-    rssTrashFolder.getTotalMessages(false),
-    0,
-    "RSS trash folder should be emptied"
   );
 
   // Test emptying the smart junk folder. All junk folders should be emptied.

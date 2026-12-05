@@ -287,7 +287,7 @@ account-settings-browse-local-directory =
 account-settings-default-text-encoding =
     .value = Default Text Encoding:
 
-## Local Folders and RSS account settings
+## Local Folders account settings
 
 account-settings-document-title = Account Settings
 
@@ -309,24 +309,6 @@ account-settings-special-account-description =
 account-settings-account-name =
     .value = Account Name:
     .accesskey = N
-
-account-settings-rss-server-settings = Server Settings
-
-account-settings-rss-enable-updates =
-    .label = Enable updates for all feeds
-    .accesskey = E
-
-account-settings-rss-new-feed-defaults = Default Settings for New Feeds
-
-account-settings-rss-manage-subscriptions =
-    .label = Manage Subscriptions…
-    .accesskey = M
-
-## Feed account wizard
-
-account-settings-rss-wizard-title = Feed Account Wizard
-
-account-settings-rss-default-account-name = Blogs & News Feeds
 
 ## Advanced server settings
 

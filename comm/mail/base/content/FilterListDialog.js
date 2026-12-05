@@ -278,10 +278,6 @@ function setFilterFolder(msgFolder) {
             // For NNTP select the subscribed newsgroup.
             wantedFolder = gServerMenu._folder;
             break;
-          case "rss":
-            // Show "Choose Folder" for feeds.
-            wantedFolder = null;
-            break;
           case "imap":
           case "pop3":
           case "none":
@@ -1045,7 +1041,7 @@ function getServerThatCanHaveFilters() {
   if (defaultAccount) {
     const defaultIncomingServer = defaultAccount.incomingServer;
     // Check to see if default server can have filters.
-    if (defaultIncomingServer.canHaveFilters) {
+    if (defaultIncomingServer?.canHaveFilters) {
       return defaultIncomingServer;
     }
   }

@@ -228,7 +228,7 @@ function onLoad() {
         });
       }
     }
-    // _build is async, so sub-page loads can overlap (e.g. RSS may fire twice).
+    // _build is async, so sub-page loads can overlap.
     // Register this iframe window with UIFontSize only once to prevent warnings.
     if (!contentFrame.contentWindow.__UIFontRegistered) {
       UIFontSize.registerWindow(contentFrame.contentWindow);
@@ -1823,14 +1823,10 @@ var gAccountTree = {
           );
         }
 
-        // Everyone except News, RSS and IM has a junk panel
+        // Everyone except News and IM has a junk panel
         // XXX: unextensible!
         // The existence of server.spamSettings can't currently be used for this.
-        if (
-          server.type != "nntp" &&
-          server.type != "rss" &&
-          server.type != "im"
-        ) {
+        if (server.type != "nntp" && server.type != "im") {
           panels.push({
             string: await document.l10n.formatValue("panel-manage-spam"),
             src: "am-junk.xhtml",

@@ -799,7 +799,7 @@ export class nsContextMenu {
         media.muted = false;
         break;
       // XXX hide controls & show controls don't work in emails as Javascript is
-      // disabled. May want to consider later for RSS feeds.
+      // disabled.
     }
   }
 }

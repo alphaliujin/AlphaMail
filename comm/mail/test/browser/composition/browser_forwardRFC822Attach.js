@@ -69,7 +69,3 @@ async function forwardDirect(aFilePath, aExpectedText) {
 add_task(async function test_forwarding_long_html_line_as_attachment() {
   await forwardDirect("./long-html-line.eml", "We like writing long lines.");
 });
-
-add_task(async function test_forwarding_feed_message_as_attachment() {
-  await forwardDirect("./feed-message.eml", "We like using linefeeds only.");
-});

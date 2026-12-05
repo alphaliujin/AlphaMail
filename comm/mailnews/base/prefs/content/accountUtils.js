@@ -65,14 +65,6 @@ function openNewsgroupAccountWizard() {
   );
 }
 
-function AddFeedAccount() {
-  window.browsingContext.topChromeWindow.openDialog(
-    "chrome://messenger-newsblog/content/feedAccountWizard.xhtml",
-    "",
-    "chrome,modal,titlebar,centerscreen"
-  );
-}
-
 /**
  * Opens Address Book tab and triggers the address book creation dialog based on
  * the passed type.
@@ -181,4 +173,3 @@ function updateMailPaneUI() {
   const tabmail = mail3Pane.document.getElementById("tabmail");
   tabmail.tabInfo[0].folderPaneVisible = true;
 }
-

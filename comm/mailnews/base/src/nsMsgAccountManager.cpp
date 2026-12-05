@@ -1297,12 +1297,22 @@ nsresult nsMsgAccountManager::LoadAccounts() {
     int32_t secondsToLeave = Preferences::GetInt(toLeavePref.get());
     int32_t timeUnavailable = 0;
 
+    // Keep accounts of the removed Feed feature, so that their settings and
+    // local message data are not lost.
+    nsAutoCString typePref(PREF_MAIL_SERVER_PREFIX);
+    typePref.Append(serverKey);
+    typePref.AppendLiteral(".type");
+    nsCString serverType;
+    const bool isRemovedFeedAccount =
+        NS_SUCCEEDED(Preferences::GetCString(typePref.get(), serverType)) &&
+        serverType.EqualsLiteral("rss");
+
     // force load of accounts (need to find a better way to do this)
     nsTArray<RefPtr<nsIMsgIdentity>> unused;
     account->GetIdentities(unused);
 
     rv = account->CreateServer();
-    bool deleteAccount = NS_FAILED(rv);
+    bool deleteAccount = NS_FAILED(rv) && !isRemovedFeedAccount;
 
     if (secondsToLeave) {    // we need to process timeUnavailable
       if (NS_SUCCEEDED(rv))  // clear the time if server is available
@@ -3629,12 +3639,18 @@ nsMsgAccountManager::ReorderAccounts(const nsTArray<nsCString>& newAccounts) {
     account->GetKey(key);
     nsCOMPtr<nsIMsgIncomingServer> server;
     rv = account->GetIncomingServer(getter_AddRefs(server));
-    if (NS_SUCCEEDED(rv) && server) {
-      bool hidden = false;
-      rv = server->GetHidden(&hidden);
-      if (NS_SUCCEEDED(rv) && hidden && !allNewAccounts.Contains(key)) {
+    if (NS_FAILED(rv) || !server) {
+      // Accounts without a server, such as those of the removed Feed feature,
+      // are not shown but must not prevent reordering the visible accounts.
+      if (!allNewAccounts.Contains(key)) {
         allNewAccounts.AppendElement(key);
       }
+      continue;
+    }
+    bool hidden = false;
+    rv = server->GetHidden(&hidden);
+    if (NS_SUCCEEDED(rv) && hidden && !allNewAccounts.Contains(key)) {
+      allNewAccounts.AppendElement(key);
     }
   }
 

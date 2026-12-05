@@ -14,7 +14,7 @@
 ##   $MinSupportedVer (String) - The minimum supported version of Windows (e.g. Microsoft Windows 10).
 ##   $MinSupportedCPU (String) - The CPU feature required to run the application (e.g. SSE2).
 
-reg-app-desc = { $BrandShortName } is a full-featured email application. { $BrandShortName } supports IMAP and POP mail protocols, as well as HTML mail formatting. Built-in junk mail controls, RSS capabilities, powerful quick search, spell check as you type, global inbox, and advanced message filtering round out { $BrandShortName }’s modern feature set.
+reg-app-desc = { $BrandShortName } is a full-featured email application. { $BrandShortName } supports IMAP and POP mail protocols, as well as HTML mail formatting. Built-in junk mail controls, powerful quick search, spell check as you type, global inbox, and advanced message filtering round out { $BrandShortName }’s modern feature set.
 context-options = { $BrandShortName } Options
     .accesskey = O
 context-safe-mode = { $BrandShortName } Safe Mode

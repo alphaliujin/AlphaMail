@@ -25,8 +25,6 @@ static const char* const sMailProtocols[] = {"mailto", "mid"};
 
 static const char* const sNewsProtocols[] = {"news", "snews", "nntp"};
 
-static const char* const sFeedProtocols[] = {"feed"};
-
 static const char* const sCalendarProtocols[] = {"webcal", "webcals"};
 
 static const char* const sNetThunderbirdProtocols[] = {"net.thunderbird"};
@@ -62,8 +60,6 @@ static const AppTypeAssociation sAppTypes[] = {
     },
     {nsIShellService::NEWS, sNewsProtocols, std::size(sNewsProtocols), nullptr,
      nullptr},
-    {nsIShellService::RSS, sFeedProtocols, std::size(sFeedProtocols),
-     "application/rss+xml", "rss"},
     {nsIShellService::CALENDAR, sCalendarProtocols,
      std::size(sCalendarProtocols), "text/calendar", "ics"},
     {nsIShellService::NET_THUNDERBIRD, sNetThunderbirdProtocols,

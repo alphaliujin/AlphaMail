@@ -139,7 +139,6 @@ nsMsgDBView::nsMsgDBView() {
   mSuppressChangeNotification = false;
 
   mIsNews = false;
-  mIsRss = false;
   mIsXFVirtual = false;
   mDeleteModel = nsMsgImapDeleteModels::MoveToTrash;
   m_deletingRows = false;
@@ -1884,7 +1883,6 @@ nsMsgDBView::Open(nsIMsgFolder* folder, nsMsgViewSortTypeValue sortType,
     if (folder) folder->GetFlags(&folderFlags);
 
     mIsXFVirtual = folderFlags & nsMsgFolderFlags::Virtual;
-    if (!mIsXFVirtual && type.LowerCaseEqualsLiteral("rss")) mIsRss = true;
 
     // Special case nntp --> news since we'll break themes if we try to be
     // consistent.
@@ -5899,7 +5897,6 @@ nsresult nsMsgDBView::CopyDBView(nsMsgDBView* aNewMsgDBView, bool interactive,
   if (m_db) aNewMsgDBView->m_db->AddListener(aNewMsgDBView);
 
   aNewMsgDBView->mIsNews = mIsNews;
-  aNewMsgDBView->mIsRss = mIsRss;
   aNewMsgDBView->mIsXFVirtual = mIsXFVirtual;
   aNewMsgDBView->mShowSizeInLines = mShowSizeInLines;
   aNewMsgDBView->mDeleteModel = mDeleteModel;
@@ -6070,7 +6067,7 @@ nsresult nsMsgDBView::GetDBForHeader(nsIMsgDBHdr* msgHdr, nsIMsgDatabase** db) {
 
 /**
  * Determine whether junk commands should be enabled on this view.
- * Junk commands are always enabled for mail. For nntp and rss, they
+ * Junk commands are always enabled for mail. For nntp, they
  * may be selectively enabled using an inherited folder property.
  *
  * @param  aViewIndex  view index of the message to check
@@ -6078,7 +6075,7 @@ nsresult nsMsgDBView::GetDBForHeader(nsIMsgDBHdr* msgHdr, nsIMsgDatabase** db) {
  */
 bool nsMsgDBView::JunkControlsEnabled(nsMsgViewIndex aViewIndex) {
   // For normal mail, junk commands are always enabled.
-  if (!(mIsNews || mIsRss || mIsXFVirtual)) return true;
+  if (!(mIsNews || mIsXFVirtual)) return true;
 
   // We need to check per message or folder.
   nsCOMPtr<nsIMsgFolder> folder = m_folder;
@@ -6093,12 +6090,10 @@ bool nsMsgDBView::JunkControlsEnabled(nsMsgViewIndex aViewIndex) {
       nsAutoCString type;
       if (server) server->GetType(type);
 
-      if (!(type.LowerCaseEqualsLiteral("nntp") ||
-            type.LowerCaseEqualsLiteral("rss")))
-        return true;
+      if (!type.LowerCaseEqualsLiteral("nntp")) return true;
     }
 
-    // For rss and news, check the inherited folder property.
+    // For news, check the inherited folder property.
     nsAutoCString junkEnableOverride;
     folder->GetInheritedStringProperty("dobayes.mailnews@mozilla.org#junk",
                                        junkEnableOverride);

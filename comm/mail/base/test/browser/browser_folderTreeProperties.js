@@ -18,11 +18,9 @@ const FOLDER_COLORS = [
   "trash",
   "template",
   "newsletter",
-  "rss",
   "outbox",
   "folder",
   "folder-filter",
-  "folder-rss",
   "warning",
 ];
 

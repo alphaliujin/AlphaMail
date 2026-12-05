@@ -8,12 +8,9 @@ MDNService.prototype = {
   name: "mdn",
   chromePackageName: "messenger",
   showPanel(server) {
-    // don't show the panel for news, rss, im or local accounts
+    // don't show the panel for news, im or local accounts
     return (
-      server.type != "nntp" &&
-      server.type != "rss" &&
-      server.type != "im" &&
-      server.type != "none"
+      server.type != "nntp" && server.type != "im" && server.type != "none"
     );
   },
 

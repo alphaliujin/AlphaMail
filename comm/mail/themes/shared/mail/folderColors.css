@@ -11,10 +11,8 @@
   --folder-color-trash: var(--color-text-secondary);
   --folder-color-template: var(--color-text-secondary);
   --folder-color-newsletter: var(--color-text-secondary);
-  --folder-color-rss: var(--color-accent-orange);
   --folder-color-outbox: var(--color-accent-teal);
   --folder-color-folder: var(--color-warning-hover);
   --folder-color-folder-filter: var(--color-accent-pink);
-  --folder-color-folder-rss: var(--color-accent-orange);
   --folder-color-warning: var(--color-text-critical);
 }

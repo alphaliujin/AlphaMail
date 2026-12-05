@@ -13,7 +13,6 @@ interface nsIShellService : nsISupports
    */
   const unsigned short MAIL = 0x0001;
   const unsigned short NEWS = 0x0002;
-  const unsigned short RSS  = 0x0004;
   const unsigned short CALENDAR = 0x0008;
   const unsigned short NET_THUNDERBIRD = 0x0010;
 
@@ -27,7 +26,8 @@ interface nsIShellService : nsISupports
    * @param aStartupCheck true if this is the check being performed
    *                      by the first mail window at startup,
    *                      false otherwise.
-   * @param aApps the application types being tested (Mail, News, RSS, etc.)
+   * @param aApps the application types being tested (Mail, News, Calendar,
+   *              etc.)
    */
   boolean isDefaultClient(in boolean aStartupCheck, in unsigned short aApps);
 
@@ -38,7 +38,8 @@ interface nsIShellService : nsISupports
    * @param aForAllUsers   Whether or not Thunderbird should attempt
    *                       to become the default client for all
    *                       users on a multi-user system.
-   * @param aApps the application types being tested (Mail, News, RSS, etc.)
+   * @param aApps the application types being tested (Mail, News, Calendar,
+   *              etc.)
    */
   void setDefaultClient(in boolean aForAllUsers, in unsigned short aApps);
 

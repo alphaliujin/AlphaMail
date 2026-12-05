@@ -47,7 +47,6 @@
 #include "nsISpamSettings.h"
 #include "nsMailHeaders.h"
 #include "nsCOMArray.h"
-#include "nsIRssIncomingServer.h"
 #include "nsNetUtil.h"
 #include "nsIMsgFolderNotificationService.h"
 #include "nsReadLine.h"
@@ -1576,7 +1575,6 @@ nsMsgLocalMailFolder::CopyFolderLocal(nsIMsgFolder* srcFolder,
   nsresult rv = IsChildOfTrash(&isChildOfTrash);
   if (NS_SUCCEEDED(rv) && isChildOfTrash) {
     // do it just for the parent folder (isMoveFolder is true for parent only)
-    // if we are deleting/moving a folder tree don't confirm for rss folders.
     if (isMoveFolder) {
       // if we are moving a favorite folder to trash, we should clear the
       // favorites flag so it gets removed from the view.
@@ -1768,16 +1766,6 @@ NS_IMETHODIMP nsMsgLocalMailFolder::GetNewMessages(bool interactive,
   nsCOMPtr<nsILocalMailIncomingServer> localMailServer =
       do_QueryInterface(server, &rv);
   NS_ENSURE_SUCCESS(rv, NS_MSG_INVALID_OR_MISSING_SERVER);
-
-  // XXX todo, move all this into nsILocalMailIncomingServer's GetNewMail
-  // so that we don't have to have RSS foo here.
-  nsCOMPtr<nsIRssIncomingServer> rssServer = do_QueryInterface(server, &rv);
-  (void)rssServer;
-  if (NS_SUCCEEDED(rv)) {
-    nsCOMPtr<nsIURI> resultURI;
-    return localMailServer->GetNewMail(interactive, aListener, this,
-                                       getter_AddRefs(resultURI));
-  }
 
   nsCOMPtr<nsIMsgFolder> inbox;
   nsCOMPtr<nsIMsgFolder> rootFolder;
@@ -2827,18 +2815,7 @@ nsMsgLocalMailFolder::GetIncomingServerType(nsACString& aServerType) {
       rv = NS_MutateURI(url).SetScheme("pop3"_ns).Finalize(url);
       NS_ENSURE_SUCCESS(rv, rv);
       rv = accountManager->FindServerByURI(url, getter_AddRefs(server));
-      if (NS_SUCCEEDED(rv) && server)
-        mType.AssignLiteral("pop3");
-      else {
-        // next try "rss"
-        rv = NS_MutateURI(url).SetScheme("rss"_ns).Finalize(url);
-        NS_ENSURE_SUCCESS(rv, rv);
-        rv = accountManager->FindServerByURI(url, getter_AddRefs(server));
-        if (NS_SUCCEEDED(rv) && server)
-          mType.AssignLiteral("rss");
-        else {
-        }
-      }
+      if (NS_SUCCEEDED(rv) && server) mType.AssignLiteral("pop3");
     }
   }
   aServerType = mType;
@@ -3227,9 +3204,9 @@ nsMsgLocalMailFolder::AddMessageBatch(
 
 // This is currently Panorama-only. We'd like to use this for the legacy
 // DB too, but we can't yet, because it doesn't have the option to apply
-// filters. The AddMessageBatch() filtering is (I think) only used by the RSS
-// feeds, so for now we'll just keep a separate path and unify them once the
-// filtering is sorted out to a point we can use it on Panorama.
+// filters. The AddMessageBatch() filtering is kept on a separate path, and the
+// two can be unified once the filtering is sorted out to a point we can use it
+// on Panorama.
 nsresult nsMsgLocalMailFolder::AddMessageBatch2(
     const nsTArray<nsCString>& rawMessages,
     nsTArray<RefPtr<nsIMsgDBHdr>>& addedHdrs) {

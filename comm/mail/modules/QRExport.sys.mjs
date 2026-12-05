@@ -86,9 +86,9 @@ export const QRExport = {
       }
       // For each account we want ingoing and outgoing and the default identity.
       const incomingServer = account.incomingServer;
-      if (!INCOMING_SERVER_TYPES.has(incomingServer.type)) {
+      if (!incomingServer || !INCOMING_SERVER_TYPES.has(incomingServer.type)) {
         lazy.log.debug(
-          `${account.key} type ineligible: ${incomingServer.type}`
+          `${account.key} type ineligible: ${incomingServer?.type}`
         );
         return false;
       }

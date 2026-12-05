@@ -187,7 +187,6 @@ var gSMCertsAlreadyLookedUpInLDAP = new Set();
 
 var gSendSigned = false;
 
-
 var gSendEncrypted = false;
 
 var gUserTouchedSendEncrypted = false;
@@ -9062,7 +9061,7 @@ function expandRecipients() {
 function hideIrrelevantAddressingOptions(accountKey, prevKey) {
   let showNews = false;
   for (const account of MailServices.accounts.accounts) {
-    if (account.incomingServer.type == "nntp") {
+    if (account.incomingServer?.type == "nntp") {
       showNews = true;
     }
   }
@@ -9073,7 +9072,7 @@ function hideIrrelevantAddressingOptions(accountKey, prevKey) {
   }
 
   const account = MailServices.accounts.getAccount(accountKey);
-  const accountType = account.incomingServer.type;
+  const accountType = account?.incomingServer?.type;
 
   // If the new account is a News (NNTP) account.
   if (accountType == "nntp") {

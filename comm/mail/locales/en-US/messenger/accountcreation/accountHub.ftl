@@ -30,9 +30,6 @@ account-hub-email-setup-button = Email Account
 account-hub-address-book-setup-button = Address Book
     .title = Set up a local or remote address book
 
-account-hub-feed-setup-button = RSS feed
-    .title = Set up an RSS feed account
-
 account-hub-newsgroup-setup-button = Newsgroup
     .title = Set up a newsgroup account
 

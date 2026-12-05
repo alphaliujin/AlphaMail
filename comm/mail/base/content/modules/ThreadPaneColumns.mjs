@@ -15,7 +15,6 @@ XPCOMUtils.defineLazyPreferenceGetter(
 );
 
 ChromeUtils.defineESModuleGetters(lazy, {
-  FeedUtils: "resource:///modules/FeedUtils.sys.mjs",
   FolderUtils: "resource:///modules/FolderUtils.sys.mjs",
 });
 
@@ -362,17 +361,15 @@ function getDefaultColumns(folder, isSynthetic = false) {
   for (const c of updatedColumns) {
     switch (c.id) {
       case "correspondentCol":
-        // Don't show the correspondent for news or RSS.
+        // Don't show the correspondent for news.
         c.hidden = lazy.USE_CORRESPONDENTS
-          ? !folder.getFlag(Ci.nsMsgFolderFlags.Mail) ||
-            lazy.FeedUtils.isFeedFolder(folder)
+          ? !folder.getFlag(Ci.nsMsgFolderFlags.Mail)
           : true;
         break;
       case "senderCol":
-        // Show the sender even if correspondent is enabled for news and feeds.
+        // Show the sender even if correspondent is enabled for news.
         c.hidden = lazy.USE_CORRESPONDENTS
-          ? !folder.getFlag(Ci.nsMsgFolderFlags.Newsgroup) &&
-            !lazy.FeedUtils.isFeedFolder(folder)
+          ? !folder.getFlag(Ci.nsMsgFolderFlags.Newsgroup)
           : isOutgoing(folder);
         break;
       case "recipientCol":
@@ -381,10 +378,8 @@ function getDefaultColumns(folder, isSynthetic = false) {
         c.hidden = lazy.USE_CORRESPONDENTS ? true : !isOutgoing(folder);
         break;
       case "junkStatusCol":
-        // No ability to mark newsgroup or feed messages as spam.
-        c.hidden =
-          folder.getFlag(Ci.nsMsgFolderFlags.Newsgroup) ||
-          lazy.FeedUtils.isFeedFolder(folder);
+        // No ability to mark newsgroup messages as spam.
+        c.hidden = folder.getFlag(Ci.nsMsgFolderFlags.Newsgroup);
         break;
     }
   }
@@ -408,7 +403,7 @@ function getProperSenderForCardsView(folder) {
     return "recipientCol";
   }
 
-  // Show the sender for any other scenario, including news and feeds folders.
+  // Show the sender for any other scenario, including news folders.
   return "senderCol";
 }
 

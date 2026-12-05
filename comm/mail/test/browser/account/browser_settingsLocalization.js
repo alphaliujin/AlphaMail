@@ -8,25 +8,16 @@ const { click_account_tree_row, get_account_tree_row, openAccountSettings } =
   ChromeUtils.importESModule(
     "resource://testing-common/mail/AccountManagerHelpers.sys.mjs"
   );
-const { FeedUtils } = ChromeUtils.importESModule(
-  "resource:///modules/FeedUtils.sys.mjs"
-);
 
 let accountsTab;
-let feedAccount;
-let otherFeedAccount;
 
 add_setup(async function () {
-  feedAccount = FeedUtils.createRssAccount("First Feeds");
-  otherFeedAccount = FeedUtils.createRssAccount("Other Feeds");
+  accountsTab = await openAccountSettings();
   registerCleanupFunction(() => {
     if (accountsTab) {
       document.getElementById("tabmail").closeTab(accountsTab);
     }
-    MailServices.accounts.removeAccount(feedAccount);
-    MailServices.accounts.removeAccount(otherFeedAccount);
   });
-  accountsTab = await openAccountSettings();
 });
 
 /**
@@ -150,105 +141,4 @@ add_task(async function test_appliesLocalization() {
     "account-settings-account-name",
     ["value", "accesskey"]
   );
-});
-
-/**
- * Checks the RSS heading and document title after translating the pane again.
- *
- * @param {Document} doc - The RSS settings document.
- * @param {string} accountName - The name to show, or an empty string for no name.
- */
-async function assertRssTitle(doc, accountName) {
-  const heading = doc.querySelector("#am-newsblog-title .dialogheader-title");
-  const title = doc.querySelector("title");
-  Assert.ok(heading, "The RSS settings pane should have a heading");
-  Assert.ok(title, "The RSS settings pane should have a document title");
-
-  const args = accountName ? { accountName } : null;
-  const headingId = accountName
-    ? "account-settings-title-with-name"
-    : "account-settings-title";
-  const titleId = accountName
-    ? "account-settings-document-title-with-name"
-    : "account-settings-document-title";
-  Assert.deepEqual(
-    doc.l10n.getAttributes(heading),
-    { id: headingId, args },
-    "The heading should use the current account name and Fluent message"
-  );
-  Assert.deepEqual(
-    doc.l10n.getAttributes(title),
-    { id: titleId, args },
-    "The document title should use the current account name and Fluent message"
-  );
-
-  const [headingMessage, titleMessage] = await doc.l10n.formatMessages([
-    { id: headingId, args },
-    { id: titleId, args },
-  ]);
-  await doc.l10n.translateFragment(doc.documentElement);
-  Assert.equal(
-    heading.value,
-    headingMessage.attributes.find(attr => attr.name == "value").value,
-    "The heading should retain the current account name after retranslation"
-  );
-  Assert.equal(
-    heading.textContent,
-    "",
-    "The heading should have no stale text alongside its value attribute"
-  );
-  Assert.equal(
-    doc.title,
-    titleMessage.value,
-    "The document title should retain the current account name after retranslation"
-  );
-}
-
-add_task(async function test_rssTitleLifecycle() {
-  const doc = await selectPane(feedAccount, null);
-  await assertRssTitle(doc, "First Feeds");
-  await assertLocalizedElement(
-    doc,
-    '[control="server.localPath"]',
-    "account-settings-local-directory",
-    ["value"]
-  );
-  await assertLocalizedElement(
-    doc,
-    "fieldset:has(#doBiff) legend",
-    "account-settings-rss-server-settings"
-  );
-
-  const nameInput = doc.getElementById("server.prettyName");
-  accountsTab.browser.focus();
-  for (const name of ["Renamed Feeds", "", "Restored Feeds"]) {
-    const alert = name ? null : BrowserTestUtils.promiseAlertDialog("accept");
-    await SimpleTest.promiseFocus(doc.defaultView);
-    EventUtils.synthesizeMouseAtCenter(nameInput, {}, doc.defaultView);
-    EventUtils.synthesizeKey("a", { accelKey: true }, doc.defaultView);
-    EventUtils.synthesizeKey("KEY_Backspace", {}, doc.defaultView);
-    EventUtils.sendString(name, doc.defaultView);
-    Assert.equal(
-      nameInput.value,
-      name,
-      "The input should contain the edited name"
-    );
-    doc.getElementById("serverColor").focus();
-    if (alert) {
-      await alert;
-    }
-    await assertRssTitle(doc, name);
-  }
-
-  const otherDoc = await selectPane(otherFeedAccount, null);
-  Assert.equal(otherDoc, doc, "Switching feed accounts should reuse the pane");
-  await assertRssTitle(otherDoc, "Other Feeds");
-
-  const restoredDoc = await selectPane(feedAccount, null);
-  Assert.equal(
-    restoredDoc,
-    doc,
-    "Returning to the first account should reuse the pane"
-  );
-  await assertRssTitle(restoredDoc, "Restored Feeds");
 });

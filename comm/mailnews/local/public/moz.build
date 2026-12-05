@@ -6,15 +6,12 @@ XPIDL_SOURCES += [
     "nsILocalMailIncomingServer.idl",
     "nsIMsgLocalMailFolder.idl",
     "nsIMsgParseMailMsgState.idl",
-    "nsINewsBlogFeedDownloader.idl",
     "nsINoIncomingServer.idl",
     "nsINoneService.idl",
     "nsIPop3IncomingServer.idl",
     "nsIPop3Protocol.idl",
     "nsIPop3Service.idl",
     "nsIPop3Sink.idl",
-    "nsIRssIncomingServer.idl",
-    "nsIRssService.idl",
 ]
 
 XPIDL_MODULE = "msglocal"

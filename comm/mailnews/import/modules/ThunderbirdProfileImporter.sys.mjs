@@ -659,7 +659,7 @@ export class ThunderbirdProfileImporter extends BaseProfileImporter {
         targetDir.append("ImapMail");
       } else if (type == "nntp") {
         targetDir.append("News");
-      } else if (["none", "pop3", "rss"].includes(type)) {
+      } else if (["none", "pop3"].includes(type)) {
         targetDir.append("Mail");
       } else {
         continue;
