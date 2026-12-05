@@ -254,6 +254,23 @@ public class IMAPClient {
         return message
     }
 
+    /// Search the selected mailbox and return the matching UIDs.
+    public func search(_ key: SearchKey, charset: CharacterSetName? = nil) async throws -> [UID] {
+        logger?.info("Searching the selected mailbox…")
+        return try await execute(command: UIDSearchCommand(key: key, charset: charset))
+    }
+
+    /// Search the selected mailbox for text in any header or the body.
+    ///
+    /// A query that isn't ASCII is sent with `CHARSET UTF-8`, as RFC 3501 requires.
+    public func search(text: String) async throws -> [UID] {
+        return try await search(.text(ByteBuffer(string: text)), charset: Self.searchCharset(for: text))
+    }
+
+    static func searchCharset(for text: String) -> CharacterSetName? {
+        text.allSatisfy(\.isASCII) ? nil : "UTF-8"
+    }
+
     /// Add or remove message flags by UID.
     ///
     /// The caller selects the message's mailbox first.
