@@ -65,6 +65,8 @@ class SelectHandler: IMAPCommandHandler, @unchecked Sendable {
                         self.status.uidValidity = uid
                     case .unseen(let count):
                         self.status.unseenCount = Int(count.rawValue)
+                    case .highestModificationSequence(let modSeq):
+                        self.status.highestModificationSequence = modSeq
                     default:
                         break
                     }
