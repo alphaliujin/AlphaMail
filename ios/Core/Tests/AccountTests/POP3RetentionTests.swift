@@ -39,4 +39,19 @@ struct POP3RetentionTests {
         #expect(POP3Retention.expiredUIDs(seen: seen, policy: .onDelete, now: now).isEmpty)
         #expect(POP3Retention.expiredUIDs(seen: seen, policy: .markAsRead, now: now).isEmpty)
     }
+
+    @Test func expiredIndexes_returnsIndexesInDescendingOrder() {
+        let now: Date = Date(timeIntervalSince1970: 10 * 86_400)
+        let seen: [String: Date] = [
+            "uid-a": now.addingTimeInterval(-9 * 86_400),
+            "uid-b": now.addingTimeInterval(-1 * 86_400),
+            "uid-c": now.addingTimeInterval(-8 * 86_400)
+        ]
+        let identifiers: [Int: String] = [1: "uid-a", 2: "uid-b", 3: "uid-c"]
+
+        #expect(
+            POP3Retention.expiredIndexes(seen: seen, policy: .after(days: 7), identifiers: identifiers, now: now)
+                == [3, 1]
+        )
+    }
 }

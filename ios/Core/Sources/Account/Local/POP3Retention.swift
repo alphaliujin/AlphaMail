@@ -18,4 +18,15 @@ public enum POP3Retention {
         let cutoff: Date = now.addingTimeInterval(-Double(days) * 86_400)
         return Set(seen.filter { $0.value < cutoff }.keys)
     }
+
+    /// The message numbers to delete, highest first, from a POP3 `UIDL` map of index to UID.
+    public static func expiredIndexes(
+        seen: [String: Date],
+        policy: DeletePolicy,
+        identifiers: [Int: String],
+        now: Date
+    ) -> [Int] {
+        let expired: Set<String> = expiredUIDs(seen: seen, policy: policy, now: now)
+        return identifiers.filter { expired.contains($0.value) }.keys.sorted(by: >)
+    }
 }

@@ -381,7 +381,8 @@ extension Account {
             let client: POP3Client = try await pop3Client
             let entries: [(index: Int, size: Int)] = try await client.list()
             let identifiers: [Int: String] = try await client.uidl()
-            var emails: [Email] = []
+            await localStore.recordSeen(Array(identifiers.values))
+            var emails: [(email: Email, index: Int)] = []
             // POP3 has no server-side paging; load only the newest messages.
             for entry in entries.sorted(by: { $0.index > $1.index }).prefix(50) {
                 guard let uid: String = identifiers[entry.index] else { continue }
@@ -394,10 +395,27 @@ extension Account {
                     if local.flagged {
                         email.flags.insert(.flagged)
                     }
-                    emails.append(email)
+                    emails.append((email, entry.index))
                 }
             }
-            return emails
+            let expiredIndexes: [Int] = POP3Retention.expiredIndexes(
+                seen: await localStore.seenDates(),
+                policy: deletePolicy,
+                identifiers: identifiers,
+                now: .now
+            )
+            if !expiredIndexes.isEmpty {
+                let expiredUIDs: Set<String> = Set(expiredIndexes.compactMap { identifiers[$0] })
+                do {
+                    try await POP3DeleteSequence.run(client, indexes: expiredIndexes)
+                    await localStore.removeSeen(expiredUIDs)
+                    let deleted: Set<Int> = Set(expiredIndexes)
+                    emails.removeAll { deleted.contains($0.index) }
+                } catch {
+                    // The messages stay on the server; their first-seen dates are kept so the next sync retries.
+                }
+            }
+            return emails.map(\.email)
         }
     }
 
