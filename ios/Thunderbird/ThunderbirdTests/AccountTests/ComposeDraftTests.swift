@@ -127,4 +127,82 @@ struct ComposeDraftTests {
         #expect(message.contains("you@example.com"))
         #expect(message.contains("mailbox unavailable"))
     }
+
+    @Test func outgoingEmail_includesPlainAndHTML_whenBodyHTMLIsSet() throws {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.body = "你好"
+        draft.bodyHTML = "<p>你好</p>"
+
+        let email = try draft.outgoingEmail(account: Account("me@example.com"))
+        let parts = try email.body.part.parts
+
+        guard case .multipart(let subtype, _) = email.body.part.contentType else {
+            Issue.record("Expected a multipart body")
+            return
+        }
+        #expect(subtype == .alternative)
+        #expect(parts.map(\.contentType) == [.text(.plain, .utf8), .text(.html, .utf8)])
+        #expect(Self.decodedText(parts[0]).contains("你好"))
+        #expect(Self.decodedText(parts[1]).contains("<p>你好</p>"))
+    }
+
+    @Test func outgoingEmail_appendsSignature_toBothVersions() throws {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.body = "正文"
+        draft.bodyHTML = "<p>正文</p>"
+        draft.signature = "张三\nAlphaMail"
+
+        let parts = try draft.outgoingEmail(account: Account("me@example.com")).body.part.parts
+        let plain: String = Self.decodedText(parts[0])
+        let html: String = Self.decodedText(parts[1])
+
+        #expect(plain.contains("张三"))
+        #expect(plain.contains("AlphaMail"))
+        #expect(html.contains("张三"))
+        #expect(html.contains("AlphaMail"))
+        #expect(html.contains("张三<br>AlphaMail"))
+    }
+
+    @Test func outgoingEmail_escapesSignatureHTML() throws {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.bodyHTML = "<p>正文</p>"
+        draft.signature = "A&B <tag>"
+
+        let html: String = Self.decodedText(try draft.outgoingEmail(account: Account("me@example.com")).body.part.parts[1])
+        #expect(html.contains("A&amp;B &lt;tag&gt;"))
+        #expect(!html.contains("<tag>"))
+    }
+
+    @Test func initFromHTMLEmail_prefillsHTMLBody() {
+        let email: Email = Email(
+            to: [EmailAddress("you@example.com")],
+            subject: "Subject",
+            body: EmailBody(html: "<p>正文</p>", text: "正文"),
+            id: "email-1"
+        )
+
+        let draft: ComposeDraft = ComposeDraft(email)
+
+        #expect(draft.bodyHTML == "<p>正文</p>")
+        #expect(draft.body == "正文")
+    }
+
+    @Test func outgoingEmail_keepsPlainBody_whenHTMLIsNotSet() throws {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.body = "plain"
+
+        let email = try draft.outgoingEmail(account: Account("me@example.com"))
+
+        #expect(email.body.contentType == .text(.plain, .utf8))
+        #expect(Self.decodedText(email.body.part) == "plain")
+    }
+
+    private static func decodedText(_ part: Part) -> String {
+        let data: Data = Data(base64Encoded: part.data) ?? part.data
+        return String(decoding: data, as: UTF8.self)
+    }
 }

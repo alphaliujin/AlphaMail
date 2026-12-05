@@ -52,6 +52,14 @@ extension AccountTests {
             let _ = try await Account.jmap.jmapClient
         }
     }
+
+    @Test func codable_decodesAccountWithoutSignature() throws {
+        let account: Account = Account("me@example.com")
+        let data: Data = try JSONEncoder().encode(account)
+
+        #expect(!String(decoding: data, as: UTF8.self).contains("signature"))
+        #expect(try JSONDecoder().decode(Account.self, from: data).signature == nil)
+    }
 }
 
 extension AccountTests {

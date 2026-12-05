@@ -24,6 +24,8 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var avatarColor: String
     /// Whether the incoming password is written to the keychain. Missing means `true`, so older saved accounts keep working.
     public var savesIncomingPassword: Bool?
+    /// Plain-text signature appended to messages sent from this account.
+    public var signature: String?
     public var autoconfigured: Source?
 
     /// The incoming server used by the account, preferring JMAP and falling back to IMAP, then POP3.

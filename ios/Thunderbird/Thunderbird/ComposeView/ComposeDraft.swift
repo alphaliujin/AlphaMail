@@ -21,6 +21,8 @@ final class ComposeDraft {
     var bcc: [String] = []
     var subject: String = ""
     var body: String = ""
+    var bodyHTML: String?
+    var signature: String = ""
     var attachments: [ComposeAttachment] = []
 
     init() {}
@@ -33,6 +35,7 @@ final class ComposeDraft {
         cc = email.ccStringArray
         bcc = email.bccStringArray
         body = email.body?.text ?? email.body?.html(.stripped) ?? ""
+        bodyHTML = email.body?.html(.none)
         attachments = (email.body?.attachments ?? []).compactMap { attachment in
             guard case .attachment = attachment.contentDisposition else { return nil }
             return ComposeAttachment(
@@ -69,17 +72,30 @@ final class ComposeDraft {
             throw ComposeDraftError.noRecipients
         }
         try validateAttachments()
+        let plainText: String = signature.isEmpty ? body : body + "\n\n-- \n" + signature
         let text: Part = Part(
-            data: Data(body.utf8).base64EncodedData(options: .lineLength76Characters),
+            data: Data(plainText.utf8).base64EncodedData(options: .lineLength76Characters),
             contentTransferEncoding: .base64,
             contentType: .text(.plain, .utf8)
         )
+        let content: Part
+        if let bodyHTML {
+            let signatureHTML: String = signature.isEmpty ? "" : "<p>--<br>\(Self.htmlEscaped(signature))</p>"
+            let html: Part = Part(
+                data: Data((bodyHTML + signatureHTML).utf8).base64EncodedData(options: .lineLength76Characters),
+                contentTransferEncoding: .base64,
+                contentType: .text(.html, .utf8)
+            )
+            content = try Part(parts: [text, html], contentType: .multipart(.alternative))
+        } else {
+            content = text
+        }
         let part: Part
         if attachments.isEmpty {
-            part = text
+            part = content
         } else {
             part = try Part(
-                parts: [text]
+                parts: [content]
                     + attachments.map { attachment in
                         Part(
                             data: attachment.data.base64EncodedData(options: .lineLength76Characters),
@@ -112,6 +128,16 @@ final class ComposeDraft {
             recipient.value,
             failure.description
         )
+    }
+
+    /// Escape text for insertion into an HTML body, keeping line breaks.
+    static func htmlEscaped(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "\n", with: "<br>")
     }
 
     private func validateAttachments() throws {
