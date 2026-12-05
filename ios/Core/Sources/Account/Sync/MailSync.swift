@@ -31,6 +31,14 @@ public enum SyncMailboxes {
     }
 }
 
+/// An error raised by ``MailSync``.
+public enum MailSyncError: Error {
+    /// An IMAP sync was started without an IMAP client.
+    case missingIMAPClient
+    /// A POP3 sync was started without a POP3 client.
+    case missingPOP3Client
+}
+
 /// Synchronizes one account's mailbox metadata with the server.
 public actor MailSync {
     private enum Limit {
@@ -38,10 +46,14 @@ public actor MailSync {
         static let deleteBatch: Int = 1_000
     }
 
+    /// The name of the single mailbox a POP3 account stores its mail in.
+    static let pop3MailboxName: String = "INBOX"
+
     public let accountID: UUID
 
     let store: MailStore
-    let client: any SyncIMAPClient
+    let imapClient: (any SyncIMAPClient)?
+    let pop3Client: (any SyncPOP3Client)?
     private var eventStream: AsyncStream<SyncEvent>?
     private var eventContinuation: AsyncStream<SyncEvent>.Continuation?
     private var isSyncing: Bool = false
@@ -51,7 +63,15 @@ public actor MailSync {
     public init(accountID: UUID, store: MailStore, client: any SyncIMAPClient) {
         self.accountID = accountID
         self.store = store
-        self.client = client
+        self.imapClient = client
+        self.pop3Client = nil
+    }
+
+    public init(accountID: UUID, store: MailStore, pop3Client: any SyncPOP3Client) {
+        self.accountID = accountID
+        self.store = store
+        self.imapClient = nil
+        self.pop3Client = pop3Client
     }
 
     /// The events emitted by this account's syncs.
@@ -106,6 +126,29 @@ public actor MailSync {
         }
     }
 
+    /// Download every message the POP3 server keeps, as one mailbox named "INBOX".
+    ///
+    /// POP3 sync is always a full sync of the server's mailbox, so a trigger that arrives while a sync is in progress
+    /// is already covered by the running one and is dropped. New messages are downloaded complete and deleted
+    /// messages are removed locally; the server's mail is never touched.
+    public func syncPOP3() async throws {
+        guard !isSyncing else {
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        emit(.mailboxStarted(Self.pop3MailboxName))
+        do {
+            try await syncPOP3Mailbox()
+        } catch {
+            emit(.failed(error.localizedDescription))
+            throw error
+        }
+        emit(.mailboxFinished(Self.pop3MailboxName))
+        emit(.completed)
+    }
+
     private func syncQueued(into failures: inout [String]) async {
         while !queuedMailboxes.isEmpty {
             let mailbox: Mailbox = queuedMailboxes.removeFirst()
@@ -121,6 +164,9 @@ public actor MailSync {
     }
 
     public func syncMailbox(_ mailbox: Mailbox) async throws {
+        guard let client: any SyncIMAPClient = imapClient else {
+            throw MailSyncError.missingIMAPClient
+        }
         let selected: MailboxSyncStatus = try await client.select(mailbox: mailbox.name)
         var stored: StoredMailbox? = try await store.mailbox(named: mailbox.name)
         if let storedValidity: UIDValidity = stored?.uidValidity,
@@ -165,6 +211,63 @@ public actor MailSync {
             uidNext: selected.uidNext,
             highestModSeq: selected.highestModSeq,
             lastSync: .now
+        )
+    }
+
+    /// Download new messages and remove deleted ones, by comparing the server's UIDL list with the stored UIDs.
+    private func syncPOP3Mailbox() async throws {
+        guard let client: any SyncPOP3Client = pop3Client else {
+            throw MailSyncError.missingPOP3Client
+        }
+        let inbox: Mailbox = Mailbox(Self.pop3MailboxName, role: .inbox)
+        let uidl: [Int: String] = try await client.uidl()
+        let server: Set<UID> = Set(uidl.values.map(pop3UID(for:)))
+        let local: Set<UID> = try await store.localUIDs(in: inbox)
+        let diff: MailboxDiff = SyncPlanner.diff(server: Array(server), local: local)
+
+        var synced: Int = 0
+        for (index, identifier) in uidl.sorted(by: { $0.key < $1.key }) {
+            let uid: UID = pop3UID(for: identifier)
+            guard diff.added.contains(uid) else {
+                continue
+            }
+            let raw: Data = Data(try await client.retrieve(index).utf8)
+            try await storePOP3Message(raw, uidl: identifier, uid: uid, in: inbox)
+            synced += 1
+            emit(.progress(synced: synced, total: diff.added.count))
+        }
+
+        for uids in diff.removed.chunked(into: Limit.deleteBatch) {
+            try await store.deleteMessages(in: inbox, uids: Set(uids))
+        }
+        try await store.reclaimUnreferencedContent()
+    }
+
+    private func storePOP3Message(_ raw: Data, uidl: String, uid: UID, in mailbox: Mailbox) async throws {
+        let parsed: Email? = Email(rawMessage: raw, uid: uidl, mailboxName: mailbox.name)
+        let email: Email = Email(
+            from: parsed?.from ?? [],
+            sender: parsed?.sender ?? [],
+            replyTo: parsed?.replyTo ?? [],
+            to: parsed?.to ?? [],
+            bcc: parsed?.bcc ?? [],
+            cc: parsed?.cc ?? [],
+            received: parsed?.received,
+            sent: parsed?.sent,
+            messageID: parsed?.messageID ?? [],
+            inReplyTo: parsed?.inReplyTo ?? [],
+            subject: parsed?.subject,
+            body: parsed?.body,
+            uid: uid,
+            mailboxName: mailbox.name,
+            id: uidl
+        )
+        try await store.insert([email], in: mailbox)
+        try await store.saveRawMessage(raw, for: email)
+        try await store.indexBody(
+            subject: email.subject,
+            text: Self.indexedText(text: email.body?.text, html: email.body?.html(.none)),
+            for: ContentKey.forEmail(email)
         )
     }
 

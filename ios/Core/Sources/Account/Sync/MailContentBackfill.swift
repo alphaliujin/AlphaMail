@@ -18,6 +18,9 @@ extension MailSync {
     ///
     /// One message's failure doesn't stop the pass; it stays queued for the next one.
     public func backfillContent(limit: Int = 50) async throws {
+        guard let imapClient else {
+            return
+        }
         let entries: [ContentBackfill] = try await store.contentsNeedingBackfill(limit: limit)
         for entry in entries {
             do {
@@ -62,6 +65,9 @@ extension MailSync {
     }
 
     private func backfill(_ entry: ContentBackfill) async throws {
+        guard let client: any SyncIMAPClient = imapClient else {
+            return
+        }
         guard let email: Email = try await store.email(forContentKey: entry.key),
             let uid: UID = email.uid,
             let mailboxName: String = email.mailboxName
@@ -106,6 +112,9 @@ extension MailSync {
     }
 
     private func backfillComplete(for email: Email, uid: UID, mailboxName: String, key: String) async throws {
+        guard let client: any SyncIMAPClient = imapClient else {
+            return
+        }
         guard try await select(mailboxName, for: email) else {
             return
         }
@@ -121,6 +130,9 @@ extension MailSync {
 
     /// Select the email's mailbox for a fetch, returning `false` when its UIDVALIDITY no longer matches.
     private func select(_ mailboxName: String, for email: Email) async throws -> Bool {
+        guard let client: any SyncIMAPClient = imapClient else {
+            return false
+        }
         let status: MailboxSyncStatus = try await client.select(mailbox: mailboxName)
         guard let stored: UIDValidity = email.uidValidity, let selected: UIDValidity = status.uidValidity else {
             return true
@@ -150,7 +162,7 @@ extension MailSync {
     }
 
     /// The text to index for full-text search: the plain text body, or the HTML body with its tags stripped.
-    private static func indexedText(text: String?, html: String?) -> String? {
+    static func indexedText(text: String?, html: String?) -> String? {
         guard let text, !text.isEmpty else {
             return html?.htmlTagsStripped().htmlEntitiesDecoded()
         }
