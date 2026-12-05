@@ -251,6 +251,24 @@ struct MailSyncTests {
         #expect(message.contains("INBOX"))
     }
 
+    @Test func sync_mailboxFailure_stillBackfillsContent() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let archive: Mailbox = Mailbox("Archive", role: .archive)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: UID(3), highestModSeq: nil),
+            uids: [UID(1)]
+        )
+        client.failingMailboxes = ["INBOX"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        await sync.sync(mailboxes: [inbox, archive])
+
+        #expect(client.completeFetches == [UID(1)])
+    }
+
     @Test func sync_singleFlight_mergesTriggers() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -387,6 +405,7 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     private(set) var headerBatches: [[UID]] = []
     private(set) var changedSinceValues: [UInt64?] = []
     private(set) var flagListCalls: Int = 0
+    private(set) var completeFetches: [UID] = []
 
     init(status: MailboxSyncStatus, uids: [UID]) {
         self.status = status
@@ -438,7 +457,8 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     }
 
     func fetchComplete(uid: UID) async throws -> Data {
-        Data("raw".utf8)
+        completeFetches.append(uid)
+        return Data("raw".utf8)
     }
 
     func fetchSections(uid: UID, sections: [SectionSpecifier]) async throws -> [SectionSpecifier: Data] {

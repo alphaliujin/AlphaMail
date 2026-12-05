@@ -87,7 +87,7 @@ public actor MailSync {
         var failures: [String] = []
         while true {
             await syncQueued(into: &failures)
-            if failures.isEmpty, queuedMailboxes.isEmpty {
+            if queuedMailboxes.isEmpty {
                 do {
                     try await backfillContent()
                 } catch {
