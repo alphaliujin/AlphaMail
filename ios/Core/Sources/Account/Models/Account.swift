@@ -913,6 +913,28 @@ extension Account {
     private static let localStores: Mutex<[UUID: LocalMailStore]> = Mutex([:])
 }
 
+/// Extends `Account` with the on-device cache for mailbox message lists.
+extension Account {
+    /// The account's mailbox cache, shared by every caller for the account.
+    public var mailboxCache: MailboxCache {
+        Self.mailboxCaches.withLock { caches in
+            if let cache: MailboxCache = caches[id] {
+                return cache
+            }
+            let cache: MailboxCache = MailboxCache(accountID: id)
+            caches[id] = cache
+            return cache
+        }
+    }
+
+    /// Replace the mailbox cache for an account. Used by tests to point the cache at a temporary directory.
+    static func setMailboxCache(_ cache: MailboxCache, for id: UUID) {
+        Self.mailboxCaches.withLock { $0[id] = cache }
+    }
+
+    private static let mailboxCaches: Mutex<[UUID: MailboxCache]> = Mutex([:])
+}
+
 /// Private extension providing DNS-based checks for fastmail domains.
 private extension EmailAddress {
     /// Checks asynchronously whether the email address is a Fastmail address by querying MX records.
