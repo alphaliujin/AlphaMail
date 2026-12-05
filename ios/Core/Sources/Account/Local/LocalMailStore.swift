@@ -117,6 +117,47 @@ public actor LocalMailStore {
         try updateFlags(uid) { $0.flagged = flagged }
     }
 
+    /// Remember when each POP3 UID was first listed.
+    ///
+    /// A UID that's already recorded keeps its original date, so the retention period counts from the first sync.
+    public func recordSeen(_ uids: [String], at date: Date = .now) {
+        guard !uids.isEmpty else { return }
+        var seen: [String: Date] = seenDates()
+        var changed: Bool = false
+        for uid in uids where seen[uid] == nil {
+            seen[uid] = date
+            changed = true
+        }
+        guard changed else { return }
+        try? writeSeen(seen)
+    }
+
+    /// The first time each POP3 UID was listed. A missing or unreadable file is empty.
+    public func seenDates() -> [String: Date] {
+        guard let data: Data = try? Data(contentsOf: seenURL),
+            let seen: [String: Date] = try? JSONDecoder().decode([String: Date].self, from: data)
+        else {
+            return [:]
+        }
+        return seen
+    }
+
+    /// Forget UIDs that are no longer on the server.
+    public func removeSeen(_ uids: Set<String>) {
+        var seen: [String: Date] = seenDates()
+        for uid in uids {
+            seen[uid] = nil
+        }
+        try? writeSeen(seen)
+    }
+
+    private var seenURL: URL { directory.appendingPathComponent("pop3-seen.json") }
+
+    private func writeSeen(_ seen: [String: Date]) throws {
+        try createDirectories()
+        try write(seen, to: seenURL)
+    }
+
     private var flagsURL: URL { directory.appendingPathComponent("flags.json") }
 
     private func indexURL(_ kind: LocalMailboxKind) -> URL {
