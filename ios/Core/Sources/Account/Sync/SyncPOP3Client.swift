@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import CryptoKit
 import Foundation
 import IMAP
 import POP3
@@ -15,19 +14,6 @@ public protocol SyncPOP3Client: Sendable {
     func list() async throws -> [(index: Int, size: Int)]
     func uidl() async throws -> [Int: String]
     func retrieve(_ index: Int) async throws -> String
-}
-
-/// A stable `UID` for a POP3 message, derived from its `UIDL`.
-///
-/// POP3 messages have no UID; the `UIDL` is their stable identity. The local store keys each message row by a
-/// `UID`, so the `UIDL`'s SHA-256 digest is masked to a positive 63-bit value and truncated to fit `UID`'s 32
-/// bits. The same `UIDL` always maps to the same `UID`.
-func pop3UID(for uidl: String) -> UID {
-    var value: UInt64 = 0
-    for byte in SHA256.hash(data: Data(uidl.utf8)).prefix(8) {
-        value = (value << 8) | UInt64(byte)
-    }
-    return UID(rawValue: UInt32(truncatingIfNeeded: value & UInt64(Int64.max)))
 }
 
 /// Adapts ``POP3Client`` to ``SyncPOP3Client``.
@@ -51,5 +37,108 @@ public final class POP3ClientAdapter: SyncPOP3Client, @unchecked Sendable {
 
     public func retrieve(_ index: Int) async throws -> String {
         try await client.retrieve(index)
+    }
+}
+
+extension MailStore {
+    private static let pop3MappingSchema: String = """
+        CREATE TABLE IF NOT EXISTS pop3_messages (
+          account_id TEXT NOT NULL, mailbox TEXT NOT NULL, uidl TEXT NOT NULL, uid INTEGER NOT NULL,
+          PRIMARY KEY (account_id, mailbox, uidl)
+        )
+        """
+
+    /// The UIDL to local UID mapping of a POP3 mailbox. The table is created on first use.
+    func pop3Mapping(in mailbox: Mailbox) throws -> [String: UID] {
+        try preparePOP3Mapping()
+        let rows: [[SQLiteValue]] = try database.query(
+            "SELECT uidl, uid FROM pop3_messages WHERE account_id = ? AND mailbox = ?",
+            [.text(accountID), .text(mailbox.name)]
+        )
+        var mapping: [String: UID] = [:]
+        for row in rows {
+            guard let uidl: String = row[0].text, let uid: Int64 = row[1].integer else {
+                continue
+            }
+            mapping[uidl] = UID(rawValue: UInt32(truncatingIfNeeded: uid))
+        }
+        return mapping
+    }
+
+    /// Mapped messages whose row or content is missing, so they must be downloaded again.
+    func pop3EntriesNeedingContent(in mailbox: Mailbox) throws -> [(uidl: String, uid: UID)] {
+        try preparePOP3Mapping()
+        let rows: [[SQLiteValue]] = try database.query(
+            """
+            SELECT pm.uidl, pm.uid
+            FROM pop3_messages AS pm
+            LEFT JOIN messages AS m
+              ON m.account_id = pm.account_id AND m.mailbox = pm.mailbox AND m.uid = pm.uid
+            LEFT JOIN contents AS c
+              ON c.account_id = m.account_id AND c.content_key = m.content_key
+            WHERE pm.account_id = ? AND pm.mailbox = ?
+              AND (m.uid IS NULL OR COALESCE(c.content_state, 0) < 2)
+            """,
+            [.text(accountID), .text(mailbox.name)]
+        )
+        return rows.compactMap { row in
+            guard let uidl: String = row[0].text, let uid: Int64 = row[1].integer else {
+                return nil
+            }
+            return (uidl, UID(rawValue: UInt32(truncatingIfNeeded: uid)))
+        }
+    }
+
+    /// The next unused local UID of a mailbox: one more than its highest UID, starting at 1.
+    func allocatePOP3UID(in mailbox: Mailbox) throws -> UID {
+        let rows: [[SQLiteValue]] = try database.query(
+            "SELECT COALESCE(MAX(uid), 0) + 1 FROM messages WHERE account_id = ? AND mailbox = ?",
+            [.text(accountID), .text(mailbox.name)]
+        )
+        return UID(rawValue: UInt32(truncatingIfNeeded: rows.first?.first?.integer ?? 1))
+    }
+
+    /// Record which local UID a UIDL was stored under.
+    func insertPOP3Mapping(uidl: String, uid: UID, in mailbox: Mailbox) throws {
+        try preparePOP3Mapping()
+        try run(
+            "INSERT OR REPLACE INTO pop3_messages (account_id, mailbox, uidl, uid) VALUES (?, ?, ?, ?)",
+            [.text(accountID), .text(mailbox.name), .text(uidl), .integer(Int64(uid.rawValue))]
+        )
+    }
+
+    /// Delete messages and their UIDL mapping rows in one transaction.
+    func deletePOP3Messages(in mailbox: Mailbox, uids: Set<UID>) throws {
+        try preparePOP3Mapping()
+        guard !uids.isEmpty else {
+            return
+        }
+        try database.runTransaction {
+            try deleteMessages(in: mailbox, uids: uids)
+            var values: [SQLiteValue] = [.text(accountID), .text(mailbox.name)]
+            values += uids.sorted { $0.rawValue < $1.rawValue }.map { .integer(Int64($0.rawValue)) }
+            let placeholders: String = Array(repeating: "?", count: uids.count).joined(separator: ", ")
+            try run(
+                "DELETE FROM pop3_messages WHERE account_id = ? AND mailbox = ? AND uid IN (\(placeholders))",
+                values
+            )
+        }
+    }
+
+    /// Delete message rows that have no UIDL mapping row, such as leftovers of an interrupted download.
+    func deletePOP3MessagesWithoutMapping(in mailbox: Mailbox) throws {
+        try preparePOP3Mapping()
+        try run(
+            """
+            DELETE FROM messages
+            WHERE account_id = ? AND mailbox = ?
+              AND uid NOT IN (SELECT uid FROM pop3_messages WHERE account_id = ? AND mailbox = ?)
+            """,
+            [.text(accountID), .text(mailbox.name), .text(accountID), .text(mailbox.name)]
+        )
+    }
+
+    private func preparePOP3Mapping() throws {
+        try database.execute(Self.pop3MappingSchema)
     }
 }

@@ -214,33 +214,52 @@ public actor MailSync {
         )
     }
 
-    /// Download new messages and remove deleted ones, by comparing the server's UIDL list with the stored UIDs.
+    /// Download new messages and remove deleted ones, by comparing the server's UIDL list with the stored mapping.
     private func syncPOP3Mailbox() async throws {
         guard let client: any SyncPOP3Client = pop3Client else {
             throw MailSyncError.missingPOP3Client
         }
         let inbox: Mailbox = Mailbox(Self.pop3MailboxName, role: .inbox)
         let uidl: [Int: String] = try await client.uidl()
-        let server: Set<UID> = Set(uidl.values.map(pop3UID(for:)))
-        let local: Set<UID> = try await store.localUIDs(in: inbox)
-        let diff: MailboxDiff = SyncPlanner.diff(server: Array(server), local: local)
+        let serverUIDLs: Set<String> = Set(uidl.values)
+        let indexByUIDL: [String: Int] = Dictionary(
+            uidl.map { ($0.value, $0.key) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let mapping: [String: UID] = try await store.pop3Mapping(in: inbox)
+
+        let removedUIDs: Set<UID> = Set(mapping.compactMap { serverUIDLs.contains($0.key) ? nil : $0.value })
+        for uids in removedUIDs.sorted(by: { $0.rawValue < $1.rawValue }).chunked(into: Limit.deleteBatch) {
+            try await store.deletePOP3Messages(in: inbox, uids: Set(uids))
+        }
+        // A leftover row of an interrupted download has no mapping; drop it so its UID can be reused.
+        try await store.deletePOP3MessagesWithoutMapping(in: inbox)
+        // Reclaim before UIDs are allocated, so a reused UID cannot collide with orphaned content.
+        try await store.reclaimUnreferencedContent()
+
+        let kept: [String: UID] = mapping.filter { serverUIDLs.contains($0.key) }
+        let healable: [(uidl: String, uid: UID)] = try await store.pop3EntriesNeedingContent(in: inbox)
+        let added: Set<String> = serverUIDLs.subtracting(Set(kept.keys))
+        let total: Int = added.count + healable.count
 
         var synced: Int = 0
-        for (index, identifier) in uidl.sorted(by: { $0.key < $1.key }) {
-            let uid: UID = pop3UID(for: identifier)
-            guard diff.added.contains(uid) else {
+        for entry in healable {
+            guard let index: Int = indexByUIDL[entry.uidl] else {
                 continue
             }
             let raw: Data = Data(try await client.retrieve(index).utf8)
-            try await storePOP3Message(raw, uidl: identifier, uid: uid, in: inbox)
+            try await storePOP3Message(raw, uidl: entry.uidl, uid: entry.uid, in: inbox)
             synced += 1
-            emit(.progress(synced: synced, total: diff.added.count))
+            emit(.progress(synced: synced, total: total))
         }
 
-        for uids in diff.removed.chunked(into: Limit.deleteBatch) {
-            try await store.deleteMessages(in: inbox, uids: Set(uids))
+        for (index, identifier) in uidl.sorted(by: { $0.key < $1.key }) where added.contains(identifier) {
+            let uid: UID = try await store.allocatePOP3UID(in: inbox)
+            let raw: Data = Data(try await client.retrieve(index).utf8)
+            try await storePOP3Message(raw, uidl: identifier, uid: uid, in: inbox)
+            synced += 1
+            emit(.progress(synced: synced, total: total))
         }
-        try await store.reclaimUnreferencedContent()
     }
 
     private func storePOP3Message(_ raw: Data, uidl: String, uid: UID, in mailbox: Mailbox) async throws {
@@ -262,13 +281,15 @@ public actor MailSync {
             mailboxName: mailbox.name,
             id: uidl
         )
-        try await store.insert([email], in: mailbox)
+        // The mapping row is written last: anything a crash loses before it is redone on the next sync.
         try await store.saveRawMessage(raw, for: email)
+        try await store.insert([email], in: mailbox)
         try await store.indexBody(
             subject: email.subject,
             text: Self.indexedText(text: email.body?.text, html: email.body?.html(.none)),
             for: ContentKey.forEmail(email)
         )
+        try await store.insertPOP3Mapping(uidl: uidl, uid: uid, in: mailbox)
     }
 
     private func emit(_ event: SyncEvent) {

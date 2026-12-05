@@ -7,17 +7,6 @@ import Foundation
 import Testing
 
 struct POP3SyncTests {
-    @Test func pop3UID_isDeterministicAndDistinct() {
-        let first: UID = pop3UID(for: "uidl-1")
-        let again: UID = pop3UID(for: "uidl-1")
-        let other: UID = pop3UID(for: "uidl-2")
-
-        #expect(first == again)
-        #expect(first != other)
-        #expect(first.rawValue > 0)
-        #expect(other.rawValue > 0)
-    }
-
     @Test func pop3Sync_downloadsNewMessages() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -34,15 +23,11 @@ struct POP3SyncTests {
 
         try await sync.syncPOP3()
 
-        let expected: Set<UID> = [
-            pop3UID(for: "uidl-first"),
-            pop3UID(for: "uidl-second")
-        ]
-        #expect(try await store.localUIDs(in: inbox) == expected)
+        #expect(try await store.localUIDs(in: inbox) == [UID(1), UID(2)])
         #expect(try await store.messageCount() == 2)
         #expect(client.retrieveCalls == [1, 2])
         let messages: [Email] = try await store.messages(in: inbox)
-        #expect(Set(messages.compactMap(\.uid)) == expected)
+        #expect(Set(messages.compactMap(\.uid)) == [UID(1), UID(2)])
         #expect(Set(messages.compactMap(\.subject)) == ["First", "Second"])
         #expect(messages.allSatisfy { $0.mailboxName == "INBOX" })
         for message in messages {
@@ -51,6 +36,8 @@ struct POP3SyncTests {
         let first: Email = try #require(messages.first { $0.subject == "First" })
         #expect(try await store.emailContent(for: first)?.body?.text == "first body")
         #expect(try await store.search("first body", in: inbox).map(\.uid) == [first.uid])
+        let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "AlphaMail.sqlite"))
+        #expect(try database.query("SELECT COUNT(*) FROM pop3_messages") == [[.integer(2)]])
 
         var events: [SyncEvent] = []
         for await event in stream {
@@ -68,6 +55,26 @@ struct POP3SyncTests {
                 .completed
             ]
         )
+    }
+
+    @Test func pop3Sync_twoUIDLsMapToDistinctUIDs() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-a", 2: "uidl-b"]
+        client.messages = [
+            1: "Message-ID: <a@example.com>\r\n\r\nbody a",
+            2: "Message-ID: <b@example.com>\r\n\r\nbody b"
+        ]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+
+        try await sync.syncPOP3()
+
+        #expect(try await store.localUIDs(in: inbox) == [UID(1), UID(2)])
+        let mapping: [String: UID] = try await store.pop3Mapping(in: inbox)
+        #expect(mapping == ["uidl-a": UID(1), "uidl-b": UID(2)])
     }
 
     @Test func pop3Sync_removesDeletedMessages() async throws {
@@ -89,14 +96,15 @@ struct POP3SyncTests {
         client.messages = [1: "Message-ID: <a@example.com>\r\n\r\nbody a"]
         try await sync.syncPOP3()
 
-        #expect(try await store.localUIDs(in: inbox) == [pop3UID(for: "uidl-a")])
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
         #expect(try await store.messageCount() == 1)
+        #expect(try await store.pop3Mapping(in: inbox) == ["uidl-a": UID(1)])
         let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "AlphaMail.sqlite"))
         #expect(try database.query("SELECT COUNT(*) FROM contents") == [[.integer(1)]])
         #expect(client.retrieveCalls == [1, 2])
     }
 
-    @Test func pop3Sync_rerunMakesNoNetworkWrites() async throws {
+    @Test func pop3Sync_rerunKeepsUIDsStableWithoutNetworkWrites() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
@@ -108,13 +116,62 @@ struct POP3SyncTests {
 
         try await sync.syncPOP3()
         #expect(client.retrieveCalls == [1])
+        let uids: Set<UID> = try await store.localUIDs(in: inbox)
         try await sync.syncPOP3()
 
         #expect(client.retrieveCalls == [1])
+        #expect(try await store.localUIDs(in: inbox) == uids)
         #expect(try await store.messageCount() == 1)
-        #expect(try await store.localUIDs(in: inbox) == [pop3UID(for: "uidl-one")])
+        #expect(try await store.pop3Mapping(in: inbox) == ["uidl-one": UID(1)])
         let message: Email = try #require(try await store.messages(in: inbox).first)
         #expect(try await store.contentState(for: message) == .complete)
+    }
+
+    @Test func pop3Sync_uidlOnlyMessage_usesStableContentKey() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-only"]
+        client.messages = [1: "Subject: No ID\r\n\r\nno id body"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+        let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "AlphaMail.sqlite"))
+
+        try await sync.syncPOP3()
+
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        let keys: [String?] = try database.query("SELECT content_key FROM contents").map { $0.first?.text }
+        #expect(keys == ["INBOX:1"])
+        try await sync.syncPOP3()
+
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        #expect(client.retrieveCalls == [1])
+        let keysAfterRerun: [String?] = try database.query("SELECT content_key FROM contents").map { $0.first?.text }
+        #expect(keysAfterRerun == ["INBOX:1"])
+    }
+
+    @Test func pop3Sync_healsMessageWithoutContent() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-one"]
+        client.messages = [1: "Subject: Heal\r\nMessage-ID: <heal@example.com>\r\n\r\nheal body"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+        try await sync.syncPOP3()
+        #expect(client.retrieveCalls == [1])
+        try await store.clearAllContent()
+
+        try await sync.syncPOP3()
+
+        #expect(client.retrieveCalls == [1, 1])
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        #expect(try await store.pop3Mapping(in: inbox) == ["uidl-one": UID(1)])
+        let message: Email = try #require(try await store.messages(in: inbox).first)
+        #expect(try await store.contentState(for: message) == .complete)
+        #expect(try await store.search("heal body", in: inbox).map(\.uid) == [UID(1)])
     }
 
     @Test func pop3Sync_deletesRemovedMessagesInChunks() async throws {
@@ -125,19 +182,19 @@ struct POP3SyncTests {
         let client: FakePOP3Client = FakePOP3Client()
         let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
         let emails: [Email] = (1...1001).map { index in
-            Email(
-                uid: pop3UID(for: "uidl-\(index)"),
-                mailboxName: "INBOX",
-                id: "uidl-\(index)"
-            )
+            Email(uid: UID(rawValue: UInt32(index)), mailboxName: "INBOX", id: "uidl-\(index)")
         }
         try await store.insert(emails, in: inbox)
+        for email in emails {
+            try await store.insertPOP3Mapping(uidl: email.id, uid: try #require(email.uid), in: inbox)
+        }
         #expect(try await store.messageCount() == 1001)
 
         try await sync.syncPOP3()
 
         #expect(try await store.localUIDs(in: inbox).isEmpty)
         #expect(try await store.messageCount() == 0)
+        #expect(try await store.pop3Mapping(in: inbox).isEmpty)
         let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "AlphaMail.sqlite"))
         #expect(try database.query("SELECT COUNT(*) FROM contents") == [[.integer(0)]])
     }
