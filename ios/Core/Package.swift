@@ -81,6 +81,9 @@ let package: Package = Package(
                 "MIME",
                 "POP3",
                 "SMTP"
+            ],
+            linkerSettings: [
+                .linkedLibrary("sqlite3")
             ]),
         .testTarget(
             name: "AccountTests",
