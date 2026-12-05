@@ -14,12 +14,18 @@ struct AutoRefreshTests {
             }
         }
 
-        try await Task.sleep(for: .milliseconds(35))
+        var attempts: Int = 0
+        while await counter.value == 0 && attempts < 500 {
+            try await Task.sleep(for: .milliseconds(10))
+            attempts += 1
+        }
+        #expect(await counter.value >= 1)
+
         task.cancel()
+        await task.value
         let stopped: Int = await counter.value
         try await Task.sleep(for: .milliseconds(40))
 
-        #expect(stopped >= 1)
         #expect(await counter.value == stopped)
     }
 

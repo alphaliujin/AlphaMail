@@ -82,6 +82,17 @@ xcodebuild build \
 - Remote content blocked by default until the reader taps "Show Remote Content"; links open externally
 - Details and verification: `AlphaMail-iPhone-M6记录.md`
 
+## M7 changes (P2: account and configuration alignment)
+
+- Multi-domain presets for QQ, iCloud and NetEase with an account-plus-suffix picker and per-domain server hosts
+- POP3 retention per account (forever or N days) with first-seen tracking and delete committed by QUIT; the incoming password can be kept in memory only
+- Account preferences screen: display name, signature, POP3 retention and save-incoming-password
+- Mailbox and unified inbox refresh every 30 minutes while the app is in the foreground
+- Rich text compose (bold/italic/underline) with signatures; messages send multipart/alternative, wrapped in multipart/mixed with attachments
+- SMTP AUTH XOAUTH2; the Account bridge now passes the server's connection security and port through to SMTP
+- Gmail and Microsoft OAuth provider entries with `AlphaMailGoogleClientID` / `AlphaMailMicrosoftClientID` Info.plist overrides; sign-in needs an AlphaMail-registered OAuth client
+- Details and verification: `AlphaMail-iPhone-M7记录.md`
+
 ## TestFlight
 
 Before uploading, create the app record once in App Store Connect (My Apps → + → New App):
