@@ -21,6 +21,9 @@ struct EmailListView: View {
     @Environment(\.scenePhase) private var scenePhase
     let selection: MailboxSelection
     @State private var emails: [Email] = []
+    @State private var searchText: String = ""
+    @State private var searchResults: [Email]?
+    @State private var isOffline: Bool = false
     @State private var error: Error?
     @State private var isRefreshing: Bool = false
     @State private var path: NavigationPath = NavigationPath()
@@ -58,10 +61,15 @@ struct EmailListView: View {
         }
     }
 
+    /// The emails the list shows: search results when searching, otherwise the loaded mailbox.
+    private var displayedEmails: [Email] {
+        searchResults ?? emails
+    }
+
     /// Load the selected mailbox's emails into the list.
     ///
-    /// Does nothing if there are no accounts. If loading throws, the error is kept for the alert and the current
-    /// list is kept.
+    /// Does nothing if there are no accounts. On success the list is cached for offline viewing. If loading fails, the
+    /// cached list is shown and the list is marked offline; without a cache the current list is kept for the alert.
     private func refresh() async {
         unifiedMailboxManager.update(accounts: accountManager.allAccounts)
         selection.initial(accounts: accountManager.allAccounts)
@@ -74,11 +82,39 @@ struct EmailListView: View {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            emails = try await account.emails(inMailbox: mailbox)
+            let loaded: [Email] = try await account.emails(inMailbox: mailbox)
+            emails = loaded
+            isOffline = false
+            try? await account.mailboxCache.save(loaded, mailbox: mailbox)
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report
         } catch {
+            let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
+            guard cached.isEmpty else {
+                emails = cached
+                isOffline = true
+                return
+            }
             self.error = AccountError(error) ?? error
+        }
+    }
+
+    /// Search the selected mailbox, falling back to the loaded list when the server can't search.
+    private func search() async {
+        let query: String = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            searchResults = nil
+            return
+        }
+        guard let account: Account else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
+            searchResults = try await account.search(query, in: mailbox)
+        } catch is CancellationError {
+        } catch {
+            searchResults = emails.filter { $0.matches(query) }
         }
     }
 
@@ -86,7 +122,7 @@ struct EmailListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .bottomTrailing) {
-                List(emails, id: \.id, selection: $selections) { email in
+                List(displayedEmails, id: \.id, selection: $selections) { email in
                     NavigationLink(destination: {
                         if selection.mailbox?.role == .drafts {
                             ComposeView(email: email, deletingDraft: email)
@@ -100,56 +136,72 @@ struct EmailListView: View {
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityHidden(showDrawer)
                     .swipeActions(edge: .trailing) {
-                        if availability.canDelete {
-                            Button(role: .destructive) {
-                                Task { await perform { try await $0.delete(email) } }
-                            } label: {
-                                Image(systemName: "trash")
+                        if !isOffline {
+                            if availability.canDelete {
+                                Button(role: .destructive) {
+                                    Task { await perform { try await $0.delete(email) } }
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .accessibilityLabel(Text("delete_button"))
                             }
-                            .accessibilityLabel(Text("delete_button"))
-                        }
-                        if availability.canFlag {
-                            if email.flags.contains(.flagged) {
-                                Button {
-                                    Task { await perform { try await $0.setFlagged(false, on: email) } }
-                                } label: {
-                                    Image(systemName: "flag.slash")
+                            if availability.canFlag {
+                                if email.flags.contains(.flagged) {
+                                    Button {
+                                        Task { await perform { try await $0.setFlagged(false, on: email) } }
+                                    } label: {
+                                        Image(systemName: "flag.slash")
+                                    }
+                                    .accessibilityLabel(Text("unflag_button"))
+                                } else {
+                                    Button {
+                                        Task { await perform { try await $0.setFlagged(true, on: email) } }
+                                    } label: {
+                                        Image(systemName: "flag")
+                                    }
+                                    .accessibilityLabel(Text("flag_button"))
                                 }
-                                .accessibilityLabel(Text("unflag_button"))
-                            } else {
-                                Button {
-                                    Task { await perform { try await $0.setFlagged(true, on: email) } }
-                                } label: {
-                                    Image(systemName: "flag")
-                                }
-                                .accessibilityLabel(Text("flag_button"))
                             }
-                        }
-                        if availability.canMarkRead {
-                            if email.flags.contains(.seen) {
-                                Button {
-                                    Task { await perform { try await $0.setRead(false, on: email) } }
-                                } label: {
-                                    Image(systemName: "envelope.badge")
+                            if availability.canMarkRead {
+                                if email.flags.contains(.seen) {
+                                    Button {
+                                        Task { await perform { try await $0.setRead(false, on: email) } }
+                                    } label: {
+                                        Image(systemName: "envelope.badge")
+                                    }
+                                    .accessibilityLabel(Text("mark_unread_button"))
+                                } else {
+                                    Button {
+                                        Task { await perform { try await $0.setRead(true, on: email) } }
+                                    } label: {
+                                        Image(systemName: "envelope.open")
+                                    }
+                                    .accessibilityLabel(Text("mark_read_button"))
                                 }
-                                .accessibilityLabel(Text("mark_unread_button"))
-                            } else {
-                                Button {
-                                    Task { await perform { try await $0.setRead(true, on: email) } }
-                                } label: {
-                                    Image(systemName: "envelope.open")
-                                }
-                                .accessibilityLabel(Text("mark_read_button"))
                             }
                         }
                     }
                 }
                 .listStyle(.plain)
                 .overlay {
-                    if emails.isEmpty {
-                        ContentUnavailableView("mailbox_empty", systemImage: "tray")
+                    if displayedEmails.isEmpty {
+                        if searchText.isEmpty {
+                            ContentUnavailableView("mailbox_empty", systemImage: "tray")
+                        } else {
+                            ContentUnavailableView("search_no_results", systemImage: "magnifyingglass")
+                        }
                     }
                 }
+                .safeAreaInset(edge: .top) {
+                    if isOffline {
+                        Text("offline_cached_mail_banner")
+                            .font(.footnote)
+                            .padding(6)
+                            .frame(maxWidth: .infinity)
+                            .background(.yellow.opacity(0.2))
+                    }
+                }
+                .searchable(text: $searchText, prompt: Text("search_prompt"))
                 .refreshable {
                     await refresh()
                 }
@@ -185,7 +237,13 @@ struct EmailListView: View {
                 }
             }
             .task(id: selection.mailbox?.id) {
+                searchText = ""
+                searchResults = nil
+                isOffline = false
                 await refresh()
+            }
+            .task(id: searchText) {
+                await search()
             }
             .task {
                 await AutoRefresh().run {

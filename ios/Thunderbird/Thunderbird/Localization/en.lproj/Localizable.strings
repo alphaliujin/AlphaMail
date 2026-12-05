@@ -75,6 +75,9 @@
 "all_remote_feature_flags" = "Allow remote feature flags";
 "inbox_header" = "Inbox";
 "mailbox_empty" = "No messages";
+"search_prompt" = "Search Mail";
+"search_no_results" = "No Results";
+"offline_cached_mail_banner" = "Offline: showing cached messages";
 "attachments_header" = "Attachments";
 "save_draft_button" = "Save Draft";
 "compose_draft_saved_title" = "Draft saved";

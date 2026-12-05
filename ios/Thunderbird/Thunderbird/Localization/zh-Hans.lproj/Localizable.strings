@@ -38,6 +38,9 @@
 "all_remote_feature_flags" = "允许远程功能标志";
 "inbox_header" = "收件箱";
 "mailbox_empty" = "暂无邮件";
+"search_prompt" = "搜索邮件";
+"search_no_results" = "没有结果";
+"offline_cached_mail_banner" = "离线：显示缓存的邮件";
 "attachments_header" = "附件";
 "save_draft_button" = "保存草稿";
 "compose_draft_saved_title" = "草稿已保存";
