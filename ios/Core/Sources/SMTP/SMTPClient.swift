@@ -69,7 +69,8 @@ public struct SMTPClient {
     /// Each recipient, whether To, Cc or Bcc, gets a separate connection and a separate copy, in that order.
     ///
     /// - Parameter email: The email to send.
-    /// - Throws: An ``SMTPError`` from the first recipient that fails. Recipients before it already have the email.
+    /// - Throws: ``SMTPError/recipientFailed(_:_:)`` with the recipient that failed. Recipients before it already have
+    ///   the email.
     /// - Important: An email with no recipients returns without error and without sending anything.
     // TODO: Throw `SMTPError.emailRecipientNotFound` when there are no recipients, and send to all recipients in one
     // session (one `RCPT TO` each) so a failure doesn't leave the email delivered to only some of them (#640, #645).
@@ -78,7 +79,11 @@ public struct SMTPClient {
             throw SMTPError.emailRecipientNotFound  // Nothing would be sent
         }
         for recipient in email.allRecipients {
-            try await send(email, to: recipient)
+            do {
+                try await send(email, to: recipient)
+            } catch {
+                throw SMTPError.recipientFailed(recipient, SMTPError(error))
+            }
         }
     }
 

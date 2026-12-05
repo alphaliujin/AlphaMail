@@ -74,6 +74,19 @@
 "close_button" = "Close";
 "all_remote_feature_flags" = "Allow remote feature flags";
 "inbox_header" = "Inbox";
+"mailbox_empty" = "No messages";
+"attachments_header" = "Attachments";
+"save_draft_button" = "Save Draft";
+"compose_draft_saved_title" = "Draft saved";
+"compose_leave_title" = "Save this message as a draft before leaving?";
+"discard_button" = "Discard";
+"cancel_button" = "Cancel";
+"back_button" = "Back";
+"add_attachment_button" = "Add Attachment";
+"remove_attachment_button" = "Remove Attachment";
+"local_sent_mailbox" = "Sent";
+"local_drafts_mailbox" = "Drafts";
+"show_remote_content_button" = "Show Remote Content";
 "sort_button" = "Sort";
 "has_attachments_sort_button" = "Attachments";
 "date_sort_button" = "Date";
@@ -91,8 +104,10 @@
 "delete_button" = "Delete";
 "archive_button" = "Archive";
 "mark_read_button" = "Mark as read";
+"mark_unread_button" = "Mark as unread";
 "mark_spam_button" = "Mark as Spam";
 "flag_button" = "Flag";
+"unflag_button" = "Unflag";
 "unflag_button" = "Unflag";
 "mute_button" = "Mute";
 "unmute_button" = "Unmute";
@@ -148,6 +163,8 @@
 "compose_error_no_sender" = "No sender account.";
 "compose_error_no_recipients" = "Add at least one recipient.";
 "compose_error_no_password" = "The account has no saved password.";
+"compose_error_attachment_too_large" = "Attachments must be 10 MB or smaller, 20 MB in total.";
+"compose_error_recipient_failed" = "Couldn't send to %@: %@";
 
 //AlphaMail NSFOCUS
 "pop3" = "POP3";

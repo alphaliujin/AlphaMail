@@ -80,4 +80,24 @@ extension ContentDispositionTests.FileTests {
         #expect(ContentDisposition.File(rawValue: file.rawValue)?.readDate == readDate)
         #expect(ContentDisposition.File(rawValue: file.rawValue)?.size == 1024)
     }
+
+    @Test func file_decodesRFC2231Filename() {
+        let file: ContentDisposition.File = ContentDisposition.File("attachment; filename*=UTF-8''%E6%8A%A5%E5%91%8A.pdf")
+        #expect(file.filename == "报告.pdf")
+    }
+
+    @Test func file_encodesNonASCIIFilenameWithRFC2231() {
+        let file: ContentDisposition.File = ContentDisposition.File(filename: "报告.pdf")
+        #expect(file.rawValue.contains("filename*=UTF-8''%E6%8A%A5%E5%91%8A.pdf"))
+    }
+
+    @Test func file_prefersRFC2231OverASCIIName() {
+        let file: ContentDisposition.File = ContentDisposition.File("attachment; filename=\"fallback.pdf\"; filename*=UTF-8''%E6%8A%A5%E5%91%8A.pdf")
+        #expect(file.filename == "报告.pdf")
+    }
+
+    @Test func file_fallsBackToASCIINameForUnknownCharset() {
+        let file: ContentDisposition.File = ContentDisposition.File("attachment; filename=\"fallback.pdf\"; filename*=ISO-8859-1''%E9")
+        #expect(file.filename == "fallback.pdf")
+    }
 }

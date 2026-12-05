@@ -59,6 +59,11 @@ public struct Capability: CustomStringConvertible, Equatable, Hashable, RawRepre
     /// See [RFC 5819](https://www.rfc-editor.org/rfc/rfc5819.html).
     public static var listStatus: Self { Capability(.listStatus) }
 
+    /// `SPECIAL-USE`: lets `LIST` return each mailbox's special-use attribute, such as `\Sent` or `\Drafts`.
+    ///
+    /// See [RFC 6154](https://datatracker.ietf.org/doc/html/rfc6154).
+    public static var specialUse: Self { Capability(.specialUse) }
+
     /// `X-GM-EXT-1`: exposes Gmail labels, message IDs, thread IDs, and Gmail search extensions.
     public static var gmailExtensions: Self { Capability(.gmailExtensions) }
 

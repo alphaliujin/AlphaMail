@@ -4,6 +4,7 @@
 
 import Account
 import Foundation
+import MIME
 import Testing
 
 @testable import Thunderbird
@@ -38,5 +39,92 @@ struct ComposeDraftTests {
         #expect(throws: ComposeDraftError.self) {
             try draft.outgoingEmail(account: account)
         }
+    }
+
+    @Test func initFromEmail_prefillsBodyAndAttachments() {
+        let attachment: EmailAttachment = EmailAttachment(
+            data: Data("PDF".utf8),
+            contentType: .application("pdf"),
+            contentDisposition: .attachment(.init(filename: "报告.pdf"))
+        )
+        let email: Email = Email(
+            messageID: ["<id@example.com>"],
+            subject: "Hi",
+            body: EmailBody(text: "正文", attachments: [attachment]),
+            id: "1"
+        )
+
+        let draft: ComposeDraft = ComposeDraft(email)
+
+        #expect(draft.body == "正文")
+        #expect(draft.attachments.count == 1)
+        #expect(draft.attachments.first?.filename == "报告.pdf")
+        #expect(draft.draftMessageID == "<id@example.com>")
+    }
+
+    @Test func outgoingEmail_buildsMultipartMixedWithAttachment() throws {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.subject = "附件"
+        draft.body = "见附件"
+        draft.attachments = [
+            ComposeAttachment(
+                filename: "报告.pdf",
+                contentType: .application("pdf"),
+                data: Data("PDF".utf8)
+            )
+        ]
+
+        let email = try draft.outgoingEmail(account: Account("me@example.com"))
+        #expect(email.body.contentType.isMultipart)
+        #expect(email.body.contentType == .multipart("mixed", email.body.contentType.boundary!))
+
+        let parts: [Part] = try email.body.part.parts
+        #expect(parts.count == 2)
+        #expect(parts[0].contentType == .text(.plain, .utf8))
+        #expect(parts[1].contentType == .application("pdf"))
+        #expect(parts[1].contentDisposition?.file?.filename == "报告.pdf")
+        #expect(Data(base64Encoded: parts[1].data, options: .ignoreUnknownCharacters) == Data("PDF".utf8))
+    }
+
+    @Test func outgoingEmail_rejectsAttachmentOverLimit() {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.attachments = [
+            ComposeAttachment(
+                filename: "big.bin",
+                contentType: .application("octet-stream"),
+                data: Data(count: ComposeDraft.attachmentLimitBytes + 1)
+            )
+        ]
+        #expect(throws: ComposeDraftError.attachmentTooLarge) {
+            try draft.outgoingEmail(account: Account("me@example.com"))
+        }
+    }
+
+    @Test func outgoingEmail_rejectsAttachmentsOverTotalLimit() {
+        let draft: ComposeDraft = ComposeDraft()
+        draft.to = ["you@example.com"]
+        draft.attachments = (1...3).map { index in
+            ComposeAttachment(
+                filename: "part\(index).bin",
+                contentType: .application("octet-stream"),
+                data: Data(count: 7 * 1024 * 1024)
+            )
+        }
+        #expect(throws: ComposeDraftError.attachmentTooLarge) {
+            try draft.outgoingEmail(account: Account("me@example.com"))
+        }
+    }
+
+    @Test func errorMessage_namesRecipient_whenSMTPRejectsOneRecipient() {
+        let message: String = ComposeDraft.errorMessage(
+            for: SMTPError.recipientFailed(
+                EmailAddress("you@example.com"),
+                .response("mailbox unavailable")
+            )
+        )
+        #expect(message.contains("you@example.com"))
+        #expect(message.contains("mailbox unavailable"))
     }
 }

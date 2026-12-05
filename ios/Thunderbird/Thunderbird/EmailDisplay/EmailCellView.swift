@@ -56,19 +56,18 @@ struct EmailCellView: View {
 
     /// Create a row for a real email.
     ///
-    /// The sender is the email's first sender address, or empty if it has none; the subject falls back to "Untitled",
-    /// and the date to now.
-    ///
-    /// - Important: The preview text is the literal "Body text" and every indicator is off, because those aren't
-    ///   read from the email yet.
+    /// The sender is the email's first `from` address, then its first sender address, or empty if it has neither; the
+    /// subject falls back to "Untitled", and the date to now. The row dims read mail with the unread indicator and
+    /// shows a body preview when the email has one.
     init(email: Email) {
-        self.senderText = email.sender.first?.addresses.first?.description ?? ""
+        self.senderText =
+            email.from.first?.addresses.first?.description ?? email.sender.first?.addresses.first?.description ?? ""
         self.headerText = email.subject ?? "Untitled"
-        self.bodyText = "Body text"
-        self.dateSent = email.sent ?? Date()
-        self.unread = false
+        self.bodyText = email.body?.preview ?? email.body?.text ?? ""
+        self.dateSent = email.sent ?? email.received ?? Date()
+        self.unread = !email.flags.contains(.seen)
         self.newEmail = false
-        self.hasAttachment = false
+        self.hasAttachment = !(email.body?.attachments.isEmpty ?? true)
         self.isThread = false
         self.pinned = false
 

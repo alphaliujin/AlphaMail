@@ -15,23 +15,26 @@ private let iconShapes = FolderIconShapes()
 /// row. The unread count is the folder's `aggregatedUnreadCount()`, which includes its subfolders. A group shows it only
 /// while collapsed and when that total is above zero; a plain row shows it when the folder has unread messages.
 ///
-/// - Important: Tapping a leaf row does nothing yet; loading the folder's email list is a `TODO`. The icon is chosen
+/// - Important: Tapping a leaf row selects its mailbox in `MailboxSelection` and closes the drawer. The icon is chosen
 ///   from the folder's name by `FolderKind.init(folderName:)`. A folder with a `nil` `name` shows an empty name and the generic
 ///   icon, and a `nil` `unreadEmails` counts as zero.
 struct MailboxDropdownRowView: View {
-    @State private var isExpanded: Bool = false
-
     /// The folder to show.
     var folder: Folder
 
     /// Whether to draw the folder's icon in the accent color. Nothing sets it; it's a placeholder for new-mail state.
     var tempHasNew: Bool = false
 
+    @Binding var showDrawer: Bool
+    @Environment(MailboxSelection.self) private var selection: MailboxSelection
+    @Environment(FolderManager.self) private var folderManager: FolderManager
+    @State private var isExpanded: Bool = false
+
     var body: some View {
         if folder.subfolders.count > 0 {
             DisclosureGroup(isExpanded: $isExpanded) {
                 ForEach(folder.subfolders) { subfolder in
-                    MailboxDropdownRowView(folder: subfolder)
+                    MailboxDropdownRowView(folder: subfolder, showDrawer: $showDrawer)
                 }
             } label: {
                 HStack {
@@ -56,7 +59,9 @@ struct MailboxDropdownRowView: View {
                 }
             }
             .onTapGesture {
-                //TODO: Load relevant email list
+                guard let mailbox: Mailbox = folder.mailbox else { return }
+                selection.select(accountID: folderManager.account.id, mailbox: mailbox)
+                showDrawer = false
             }
             .padding(.leading)
             .font(.subheadline)
@@ -102,7 +107,9 @@ struct MailboxDropdownRowView: View {
             )
         ]
     )
-    MailboxDropdownRowView(folder: parentFolder)
+    MailboxDropdownRowView(folder: parentFolder, showDrawer: .constant(true))
+        .environment(MailboxSelection())
+        .environment(FolderManager(account: Account("temp@email.com")))
 }
 
 /// Return the icon to show beside a folder, chosen by the folder's name.

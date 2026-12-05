@@ -6,16 +6,21 @@ import BoltUI
 import Core
 import SwiftUI
 import WebKit
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// A full-screen reader for one email.
 ///
-/// A real `Email` is shown as its HTML body in a `WebView`, and is reloaded from the first account when the view
-/// appears. A placeholder `TempEmail` is shown with the subject, a `SenderView`, an `EmailBodyView`, and any
-/// attachments, plus a toolbar of actions.
+/// A real `Email` is shown with its subject and addresses, its HTML body in a `WebView`, and a toolbar of message
+/// actions. It is reloaded from the selected account when the view appears, and opening it marks it read. A
+/// placeholder `TempEmail` is shown with the subject, a `SenderView`, an `EmailBodyView`, and any attachments, plus a
+/// toolbar of mockup actions.
 ///
-/// - Important: The toolbar and the menus in the `TempEmail` layout are mockups. Their buttons do nothing, or just
-///   show an alert titled with the action's name, except the reply, reply all, forward, and edit as new links, which
-///   open `ComposeView`. The `Email` layout has no toolbar.
+/// - Important: In the `TempEmail` layout the toolbar and menu buttons do nothing, or just show an alert titled with
+///   the action's name, except the reply, reply all, forward, and edit as new links, which open `ComposeView`.
 struct ReadEmailView: View {
     init(_ temptEmail: TempEmail) {
         self.tempEmail = temptEmail
@@ -28,159 +33,363 @@ struct ReadEmailView: View {
     }
 
     @Environment(AccountManager.self) private var accountManager: AccountManager
+    @Environment(MailboxSelection.self) private var selection: MailboxSelection
+    @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
+    @Environment(\.dismiss) private var dismiss
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
+    @State private var mailboxes: [Mailbox] = []
+    @State private var error: Error?
+    @State private var allowRemoteContent: Bool = false
     private let tempEmail: TempEmail?
 
-    /// Reload the email from the first account, keeping the current copy if the reload fails or there is no account.
-    private func refresh() async {
-        guard let account: Account = accountManager.allAccounts.first,
-            let email
-        else { return }
+    private var account: Account? {
+        if let accountID: UUID = selection.accountID,
+            let account: Account = accountManager.account(for: accountID)
+        {
+            return account
+        }
+        return accountManager.allAccounts.first
+    }
+
+    private var availability: EmailActionAvailability {
+        EmailActionAvailability(
+            protocol: account?.emailProtocol ?? .imap,
+            roles: Set(mailboxes.compactMap(\.role))
+        )
+    }
+
+    /// Reload the email from the selected account, keeping the current copy if the reload fails or there is no
+    /// account. Opening the reader marks the message read.
+    private func refresh(markRead: Bool = true) async {
+        guard let account, let email else { return }
         isRefreshing = true
-        self.email = (try? await account.email(email)) ?? email
-        isRefreshing = false
+        defer { isRefreshing = false }
+        if let reloaded: Email = try? await account.email(email) {
+            self.email = reloaded
+        }
+        if markRead, let current: Email = self.email, !current.flags.contains(.seen) {
+            try? await account.setRead(true, on: current)
+            self.email?.flags.insert(.seen)
+        }
+    }
+
+    private func perform(_ action: (Account) async throws -> Void) async {
+        guard let account else { return }
+        do {
+            try await action(account)
+            await refresh(markRead: false)
+        } catch is CancellationError {
+        } catch {
+            self.error = AccountError(error) ?? error
+        }
+    }
+
+    private func toggleRead(_ email: Email) async {
+        await perform { account in
+            try await account.setRead(!email.flags.contains(.seen), on: email)
+        }
+    }
+
+    private func toggleFlagged(_ email: Email) async {
+        await perform { account in
+            try await account.setFlagged(!email.flags.contains(.flagged), on: email)
+        }
+    }
+
+    private func archive(_ email: Email) async {
+        await perform { account in
+            try await account.archive(email)
+        }
+        dismiss()
+    }
+
+    private func delete(_ email: Email) async {
+        await perform { account in
+            try await account.delete(email)
+        }
+        dismiss()
+    }
+
+    private func move(_ email: Email, to mailbox: Mailbox) async {
+        await perform { account in
+            try await account.move(email, to: mailbox)
+        }
+        dismiss()
+    }
+
+    private func attachments(of email: Email) -> [EmailAttachment] {
+        (email.body?.attachments ?? []).filter { AttachmentInfo($0).isAttachment }
     }
 
     var body: some View {
-        if let email {
-            VStack {
-                WebView(htmlString: email.body?.html() ?? "")
-                    .ignoresSafeArea()
-            }
-            .task {
-                await refresh()
-            }
-        } else if let tempEmail {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text(tempEmail.headerText)
-                        .font(.title3)
-                    Spacer()
-                    if tempEmail.attachments != nil {
-                        Image(systemName: "paperclip").font(.caption)
+        Group {
+            if let email {
+                VStack(alignment: .leading, spacing: 0) {
+                    RealEmailHeaderView(email: email)
+                    Divider()
+                    if !attachments(of: email).isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("attachments_header")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ForEach(Array(attachments(of: email).enumerated()), id: \.offset) { item in
+                                AttachmentRowView(attachment: item.element)
+                            }
+                        }
+                        .padding()
+                        Divider()
                     }
+                    if !allowRemoteContent,
+                        email.body?.html(.none)?.localizedCaseInsensitiveContains("http") == true
+                    {
+                        Button("show_remote_content_button") {
+                            allowRemoteContent = true
+                        }
+                        .padding()
+                        Divider()
+                    }
+                    WebView(htmlString: EmailHTML.document(email.body?.html() ?? "", allowRemote: allowRemoteContent))
                 }
-                ScrollView {
-                    VStack(alignment: .leading) {
-                        SenderView(email: tempEmail)
-                        EmailBodyView(html: tempEmail.bodyText, editable: false)
+                .toolbar { realEmailToolbar(email) }
+                .task {
+                    unifiedMailboxManager.update(accounts: accountManager.allAccounts)
+                    if let manager: MailboxManager = account.flatMap({ unifiedMailboxManager.mailboxManager(for: $0) }),
+                        !manager.mailboxes.isEmpty
+                    {
+                        mailboxes = manager.mailboxes
+                    } else {
+                        mailboxes = (try? await account?.mailboxes()) ?? []
+                    }
+                    await refresh()
+                }
+            } else if let tempEmail {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Text(tempEmail.headerText)
+                            .font(.title3)
+                        Spacer()
                         if tempEmail.attachments != nil {
-                            AttachmentBlockView(tempEmail.attachments)
+                            Image(systemName: "paperclip").font(.caption)
+                        }
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading) {
+                            SenderView(email: tempEmail)
+                            EmailBodyView(html: tempEmail.bodyText, editable: false)
+                            if tempEmail.attachments != nil {
+                                AttachmentBlockView(tempEmail.attachments)
+                            }
                         }
                     }
                 }
-            }
-            .padding()
-            .toolbar {
-                ToolbarItem(placement: .trailing) {
-                    Button(action: {
-                        AlertManager.shared.showAlert = true
-                        AlertManager.shared.alertTitle = "Archive"
-                    }) {
-                        Image(systemName: "archivebox")
-                            .foregroundStyle(.foreground)
-                    }
-                }
-                ToolbarItem(placement: .trailing) {
-                    Menu {
-                        Button(
-                            "delete_button",
-                            action: {
-
-                            })
-                        Button(
-                            "archive_button",
-                            action: {
-
-                            })
-                        Button(
-                            "mark_read_button",
-                            action: {
-
-                            })
-                        Button(
-                            "mark_spam_button",
-                            action: {
-
-                            })
-                        Button(
-                            "flag_button",
-                            action: {
-
-                            })
-                        Button(
-                            "mute_button",
-                            action: {
-
-                            })
-                        if tempEmail.pinned {
-                            Button(
-                                "unpin_button",
-                                action: {
-
-                                })
-                        } else {
-                            Button(
-                                "pin_button",
-                                action: {
-
-                                })
+                .padding()
+                .toolbar {
+                    ToolbarItem(placement: .trailing) {
+                        Button(action: {
+                            AlertManager.shared.showAlert = true
+                            AlertManager.shared.alertTitle = "Archive"
+                        }) {
+                            Image(systemName: "archivebox")
+                                .foregroundStyle(.foreground)
                         }
+                    }
+                    ToolbarItem(placement: .trailing) {
+                        Menu {
+                            Button(
+                                "delete_button",
+                                action: {
 
-                        Button(
-                            "move_button",
-                            action: {
+                                })
+                            Button(
+                                "archive_button",
+                                action: {
 
-                            })
+                                })
+                            Button(
+                                "mark_read_button",
+                                action: {
 
-                    } label: {
-                        Label("options_button", systemImage: "ellipsis")
+                                })
+                            Button(
+                                "mark_spam_button",
+                                action: {
+
+                                })
+                            Button(
+                                "flag_button",
+                                action: {
+
+                                })
+                            Button(
+                                "mute_button",
+                                action: {
+
+                                })
+                            if tempEmail.pinned {
+                                Button(
+                                    "unpin_button",
+                                    action: {
+
+                                    })
+                            } else {
+                                Button(
+                                    "pin_button",
+                                    action: {
+
+                                    })
+                            }
+
+                            Button(
+                                "move_button",
+                                action: {
+
+                                })
+
+                        } label: {
+                            Label("options_button", systemImage: "ellipsis")
+                        }
                     }
-                }
-                ToolbarItem(placement: .bottom) {
-                    NavigationLink {
-                        ComposeView(email: tempEmail.asEmail().asReply(all: false))
-                    } label: {
-                        Image(systemName: "arrowshape.turn.up.left")
-                            .foregroundStyle(.foreground)
+                    ToolbarItem(placement: .bottom) {
+                        NavigationLink {
+                            ComposeView(email: tempEmail.asEmail().asReply(all: false))
+                        } label: {
+                            Image(systemName: "arrowshape.turn.up.left")
+                                .foregroundStyle(.foreground)
+                        }
                     }
-                }
-                ToolbarItem(placement: .bottom) {
-                    NavigationLink {
-                        ComposeView(email: tempEmail.asEmail().asReply(all: true))
-                    } label: {
-                        Image(systemName: "arrowshape.turn.up.left.2")
-                            .foregroundStyle(.foreground)
+                    ToolbarItem(placement: .bottom) {
+                        NavigationLink {
+                            ComposeView(email: tempEmail.asEmail().asReply(all: true))
+                        } label: {
+                            Image(systemName: "arrowshape.turn.up.left.2")
+                                .foregroundStyle(.foreground)
+                        }
                     }
-                }
-                ToolbarItem(placement: .bottom) {
-                    Button(action: {
-                        AlertManager.shared.showAlert = true
-                        AlertManager.shared.alertTitle = "Trash"
-                    }) {
-                        Image(systemName: "trash")
-                            .foregroundStyle(.foreground)
+                    ToolbarItem(placement: .bottom) {
+                        Button(action: {
+                            AlertManager.shared.showAlert = true
+                            AlertManager.shared.alertTitle = "Trash"
+                        }) {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.foreground)
+                        }
                     }
-                }
-                ToolbarItem(placement: .bottom) {
-                    NavigationLink {
-                        ComposeView(email: tempEmail.asEmail())
-                    } label: {
-                        Image(systemName: "arrowshape.turn.up.right")
-                            .foregroundStyle(.foreground)
+                    ToolbarItem(placement: .bottom) {
+                        NavigationLink {
+                            ComposeView(email: tempEmail.asEmail())
+                        } label: {
+                            Image(systemName: "arrowshape.turn.up.right")
+                                .foregroundStyle(.foreground)
+                        }
                     }
-                }
-                ToolbarItem(placement: .bottom) {
-                    Button(action: {
-                        AlertManager.shared.showAlert = true
-                        AlertManager.shared.alertTitle = "More"
-                    }) {
-                        Label("options_button", systemImage: "ellipsis")
+                    ToolbarItem(placement: .bottom) {
+                        Button(action: {
+                            AlertManager.shared.showAlert = true
+                            AlertManager.shared.alertTitle = "More"
+                        }) {
+                            Label("options_button", systemImage: "ellipsis")
+                        }
                     }
                 }
             }
         }
+        .error($error)
+    }
+
+    @ToolbarContentBuilder private func realEmailToolbar(_ email: Email) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .bottom) {
+            Button {
+                Task { await toggleRead(email) }
+            } label: {
+                Image(systemName: email.flags.contains(.seen) ? "envelope.badge" : "envelope.open")
+            }
+            .accessibilityLabel(
+                Text(LocalizedStringKey(email.flags.contains(.seen) ? "mark_unread_button" : "mark_read_button"))
+            )
+
+            Button {
+                Task { await toggleFlagged(email) }
+            } label: {
+                Image(systemName: email.flags.contains(.flagged) ? "flag.slash" : "flag")
+            }
+            .accessibilityLabel(
+                Text(LocalizedStringKey(email.flags.contains(.flagged) ? "unflag_button" : "flag_button"))
+            )
+
+            if availability.canArchive {
+                Button {
+                    Task { await archive(email) }
+                } label: {
+                    Image(systemName: "archivebox")
+                }
+                .accessibilityLabel(Text("archive_button"))
+            }
+
+            if availability.canMove {
+                Menu {
+                    ForEach(mailboxes.filter({ $0.name != email.mailboxName }), id: \.id) { mailbox in
+                        Button(mailbox.name) {
+                            Task { await move(email, to: mailbox) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .accessibilityLabel(Text("move_button"))
+            }
+
+            if availability.canDelete {
+                Button {
+                    Task { await delete(email) }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel(Text("delete_button"))
+            }
+        }
+    }
+}
+
+/// The subject, sender, recipients and date shown above a real email's body.
+private struct RealEmailHeaderView: View {
+    let email: Email
+
+    private var senderText: String {
+        email.from.first?.addresses.first?.description ?? email.sender.first?.addresses.first?.description ?? ""
+    }
+
+    private var recipientText: String {
+        email.to.first?.addresses.first?.description ?? ""
+    }
+
+    private var copiedCount: Int {
+        email.cc.reduce(0) { $0 + $1.addresses.count }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(email.subject ?? "")
+                .font(.title3)
+                .fontWeight(.semibold)
+            HStack {
+                Text(senderText)
+                    .font(.subheadline)
+                Spacer()
+                Text(email.sent ?? email.received ?? Date(), style: .date)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("To: \(recipientText)")
+                if copiedCount > 0 {
+                    Text("+\(copiedCount)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding()
     }
 }
 
@@ -235,12 +444,21 @@ struct WebView: NSViewRepresentable {
     let htmlString: String
 
     // MARK: NSViewRepresentable
+    func makeCoordinator() -> WebViewCoordinator {
+        WebViewCoordinator()
+    }
+
     func updateNSView(_ view: WKWebView, context: Context) {
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.loadHTMLString(htmlString, baseURL: nil)
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        WKWebView()
+        let view: WKWebView = WKWebView()
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        return view
     }
 }
 #elseif os(iOS)
@@ -251,15 +469,67 @@ struct WebView: UIViewRepresentable {
     let htmlString: String
 
     // MARK: UIViewRepresentable
+    func makeCoordinator() -> WebViewCoordinator {
+        WebViewCoordinator()
+    }
+
     func updateUIView(_ view: WKWebView, context: Context) {
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.loadHTMLString(htmlString, baseURL: nil)
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        WKWebView()
+        let view: WKWebView = WKWebView()
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        return view
     }
 }
 #endif
+
+/// Keeps the web view on the message itself and opens links in the user's browser or mail app.
+final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    // MARK: WKNavigationDelegate
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url: URL = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let scheme: String = url.scheme?.lowercased() ?? ""
+        guard scheme == "about" || scheme == "data" else {
+            decisionHandler(.cancel)
+            openExternally(url)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    // MARK: WKUIDelegate
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url: URL = navigationAction.request.url {
+            openExternally(url)
+        }
+        return nil
+    }
+}
+
+private func openExternally(_ url: URL) {
+    #if os(iOS)
+    UIApplication.shared.open(url)
+    #elseif os(macOS)
+    NSWorkspace.shared.open(url)
+    #endif
+}
 
 /// The header of a placeholder email: sender, primary recipient, date, and an actions menu.
 ///
@@ -690,6 +960,9 @@ struct ContactCellView: View {
     ReadEmailView(
         tempEmail
     )
+    .environment(AccountManager())
+    .environment(MailboxSelection())
+    .environment(UnifiedMailboxManager())
 }
 
 /// Extends `ToolbarItemPlacement` with platform-appropriate toolbar placements for the reader.

@@ -37,6 +37,19 @@
 "close_button" = "关闭";
 "all_remote_feature_flags" = "允许远程功能标志";
 "inbox_header" = "收件箱";
+"mailbox_empty" = "暂无邮件";
+"attachments_header" = "附件";
+"save_draft_button" = "保存草稿";
+"compose_draft_saved_title" = "草稿已保存";
+"compose_leave_title" = "离开前是否把这封邮件保存为草稿？";
+"discard_button" = "丢弃";
+"cancel_button" = "取消";
+"back_button" = "返回";
+"add_attachment_button" = "添加附件";
+"remove_attachment_button" = "移除附件";
+"local_sent_mailbox" = "已发送";
+"local_drafts_mailbox" = "草稿";
+"show_remote_content_button" = "显示远程内容";
 "sort_button" = "排序";
 "has_attachments_sort_button" = "附件";
 "date_sort_button" = "日期";
@@ -99,11 +112,13 @@
 "edit_account_header" = "配置账户";
 "edit_as_new_button" = "作为新邮件编辑";
 "flag_button" = "标记";
+"unflag_button" = "取消标记";
 "forward_as_button" = "作为附件转发";
 "forward_button" = "转发";
 "inbox_localized" = "收件箱";
 "mark_all_read_button" = "全部标为已读";
 "mark_read_button" = "标为已读";
+"mark_unread_button" = "标为未读";
 "mark_spam_button" = "标为垃圾邮件";
 "move_button" = "移动";
 "mute_button" = "静音";
@@ -131,6 +146,8 @@
 "compose_error_no_sender" = "没有可用的发件账户。";
 "compose_error_no_recipients" = "请至少添加一位收件人。";
 "compose_error_no_password" = "该账户没有保存密码。";
+"compose_error_attachment_too_large" = "单个附件不能超过 10 MB，附件总计不能超过 20 MB。";
+"compose_error_recipient_failed" = "无法发送到 %@：%@";
 
 //AlphaMail NSFOCUS
 "pop3" = "POP3";

@@ -8,15 +8,17 @@ import SwiftUI
 
 /// The app's main screen: the list of emails, with a compose button and the account drawer.
 ///
-/// The list shows the first account's emails, loaded when the view appears and again on pull-to-refresh. Selecting an
-/// email pushes `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens
-/// `DrawerView`. `ContentView` presents this view once an account exists.
+/// The list shows the mailbox selected in `MailboxSelection`, which starts as the first account's inbox, and loads it
+/// when the view appears, when another mailbox is selected, and on pull-to-refresh. Selecting an email pushes
+/// `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens `DrawerView`,
+/// which changes the selection. `ContentView` presents this view once an account exists.
 ///
-/// - Important: Until the account returns emails, the list shows `TempEmail.sampleData` placeholders. That includes
-///   when loading fails, which also presents the error in an alert, and when the account has no emails. Only the
-///   first account in the `AccountManager` is shown.
+/// - Important: An empty or failed fetch shows an empty list with a placeholder. The [empty state]
+///   (`mailbox_empty`) also shows while the first load is in flight.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
+    @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
+    let selection: MailboxSelection
     @State private var emails: [Email] = []
     @State private var error: Error?
     @State private var isRefreshing: Bool = false
@@ -27,16 +29,51 @@ struct EmailListView: View {
     @State private var editMode: EditMode = .inactive
     #endif
 
-    /// Load the first account's emails into the list.
+    private var account: Account? {
+        if let accountID: UUID = selection.accountID,
+            let account: Account = accountManager.account(for: accountID)
+        {
+            return account
+        }
+        return accountManager.allAccounts.first
+    }
+
+    private var availability: EmailActionAvailability {
+        let mailboxes: [Mailbox] = account.flatMap { unifiedMailboxManager.mailboxManager(for: $0) }?.mailboxes ?? []
+        return EmailActionAvailability(
+            protocol: account?.emailProtocol ?? .imap,
+            roles: Set(mailboxes.compactMap(\.role))
+        )
+    }
+
+    private func perform(_ action: (Account) async throws -> Void) async {
+        guard let account else { return }
+        do {
+            try await action(account)
+            await refresh()
+        } catch is CancellationError {
+        } catch {
+            self.error = AccountError(error) ?? error
+        }
+    }
+
+    /// Load the selected mailbox's emails into the list.
     ///
     /// Does nothing if there are no accounts. If loading throws, the error is kept for the alert and the current
     /// list is kept.
     private func refresh() async {
-        guard let account: Account = accountManager.allAccounts.first else { return }
+        unifiedMailboxManager.update(accounts: accountManager.allAccounts)
+        selection.initial(accounts: accountManager.allAccounts)
+        guard let accountID: UUID = selection.accountID,
+            let account: Account = accountManager.account(for: accountID)
+        else {
+            return
+        }
+        let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            emails = try await account.emails()
+            emails = try await account.emails(inMailbox: mailbox)
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report
         } catch {
@@ -48,40 +85,72 @@ struct EmailListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .bottomTrailing) {
-                if !emails.isEmpty {
-                    VStack {
-                        List(emails, id: \.id, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email)
-                            }) {
-                                EmailCellView(email: email)
-                            }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
+                List(emails, id: \.id, selection: $selections) { email in
+                    NavigationLink(destination: {
+                        if selection.mailbox?.role == .drafts {
+                            ComposeView(email: email, deletingDraft: email)
+                        } else {
+                            ReadEmailView(email)
                         }
-                        .listStyle(.plain)
+                    }) {
+                        EmailCellView(email: email)
                     }
-                    .refreshable {
-                        await refresh()
-                    }
-                } else {
-                    VStack {
-                        List(TempEmail.sampleData, id: \.uuid, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email)
-                            }) {
-                                EmailCellView(email: email)
+                    .listRowSeparator(.hidden)
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityHidden(showDrawer)
+                    .swipeActions(edge: .trailing) {
+                        if availability.canDelete {
+                            Button(role: .destructive) {
+                                Task { await perform { try await $0.delete(email) } }
+                            } label: {
+                                Image(systemName: "trash")
                             }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
+                            .accessibilityLabel(Text("delete_button"))
                         }
-                        .listStyle(.plain)
+                        if availability.canFlag {
+                            if email.flags.contains(.flagged) {
+                                Button {
+                                    Task { await perform { try await $0.setFlagged(false, on: email) } }
+                                } label: {
+                                    Image(systemName: "flag.slash")
+                                }
+                                .accessibilityLabel(Text("unflag_button"))
+                            } else {
+                                Button {
+                                    Task { await perform { try await $0.setFlagged(true, on: email) } }
+                                } label: {
+                                    Image(systemName: "flag")
+                                }
+                                .accessibilityLabel(Text("flag_button"))
+                            }
+                        }
+                        if availability.canMarkRead {
+                            if email.flags.contains(.seen) {
+                                Button {
+                                    Task { await perform { try await $0.setRead(false, on: email) } }
+                                } label: {
+                                    Image(systemName: "envelope.badge")
+                                }
+                                .accessibilityLabel(Text("mark_unread_button"))
+                            } else {
+                                Button {
+                                    Task { await perform { try await $0.setRead(true, on: email) } }
+                                } label: {
+                                    Image(systemName: "envelope.open")
+                                }
+                                .accessibilityLabel(Text("mark_read_button"))
+                            }
+                        }
                     }
-                    .refreshable {
-                        await refresh()
+                }
+                .listStyle(.plain)
+                .overlay {
+                    if emails.isEmpty {
+                        ContentUnavailableView("mailbox_empty", systemImage: "tray")
                     }
+                }
+                .refreshable {
+                    await refresh()
                 }
                 Button {
                     path.append("compose")
@@ -104,7 +173,7 @@ struct EmailListView: View {
                 DrawerView(showDrawer: $showDrawer)
                     .accessibilityHidden(!showDrawer)
             }
-            .navigationTitle("inbox_header")
+            .navigationTitle(selection.mailbox?.name ?? String(localized: "inbox_header"))
             .toolbar {
                 ToolbarItem(placement: .leading) {
                     Button {
@@ -114,10 +183,11 @@ struct EmailListView: View {
                     }.accessibilityHidden(showDrawer)
                 }
             }
-            .task {
+            .task(id: selection.mailbox?.id) {
                 await refresh()
             }
         }
+        .environment(selection)
         .error($error)
     }
 }
@@ -127,7 +197,7 @@ struct EmailListView: View {
     @Previewable @State var accountManager: AccountManager = AccountManager()
     @Previewable @State var mailboxManager: UnifiedMailboxManager = UnifiedMailboxManager()
 
-    EmailListView()
+    EmailListView(selection: MailboxSelection())
         .environment(accountManager)
         .environment(mailboxManager)
         .environment(flags)

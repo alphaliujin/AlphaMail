@@ -6,6 +6,7 @@ import Foundation
 import MIME
 import NIO
 import NIOIMAP
+import NIOIMAPCore
 import NIOSSL
 import OSLog
 import Synchronization
@@ -253,6 +254,82 @@ public class IMAPClient {
         return message
     }
 
+    /// Add or remove message flags by UID.
+    ///
+    /// The caller selects the message's mailbox first.
+    public func store(_ flags: [Flag], add: Bool, uid: UID) async throws {
+        let data: StoreData = .flags(add ? .add(silent: false, list: flags) : .remove(silent: false, list: flags))
+        try await execute(command: UIDStoreCommand(UIDSet(uid), data: data))
+    }
+
+    /// Copy a message by UID to another mailbox.
+    ///
+    /// The caller selects the message's mailbox first.
+    public func copy(uid: UID, to mailbox: MailboxName) async throws {
+        try await execute(command: UIDCopyCommand(UIDSet(uid), to: mailbox))
+    }
+
+    /// Move a message by UID to another mailbox.
+    ///
+    /// The caller selects the message's mailbox first.
+    public func move(uid: UID, to mailbox: MailboxName) async throws {
+        try await execute(command: UIDMoveCommand(UIDSet(uid), to: mailbox))
+    }
+
+    /// Append a raw message to a mailbox.
+    ///
+    /// APPEND streams the message in parts: the command, the literal header, the bytes, and the finish. It can't use
+    /// the single tagged-command path, so it takes its turn in the command queue and writes the parts itself.
+    public func append(_ message: Data, to mailbox: MailboxName, flags: [Flag] = []) async throws {
+        let turn: EventLoopPromise<Void> = group.next().makePromise(of: Void.self)
+        let previous: EventLoopFuture<Void>? = previousCommand.withLock { previous in
+            defer { previous = turn.futureResult }
+            return previous
+        }
+        defer { turn.succeed() }
+        try? await previous?.get()
+        guard let channel, channel.isActive else {
+            throw IMAPError.notConnected
+        }
+        let promise: EventLoopPromise<Void> = channel.eventLoop.makePromise(of: Void.self)
+        let tag: String = UUID().uuidString(1)
+        let handler: AppendHandler = AppendHandler(tag: tag, promise: promise)
+        let task: Scheduled = group.next().scheduleTask(in: .seconds(60)) {
+            promise.fail(IMAPError.timedOut(seconds: 60))
+        }
+        defer {
+            channel.pipeline.removeHandler(handler, promise: nil)
+            task.cancel()
+        }
+        do {
+            try await channel.pipeline.addHandler(handler).get()
+            for part in Self.appendParts(tag: tag, mailbox: mailbox, flags: flags, message: message) {
+                try await channel.writeAndFlush(IMAPClientHandler.Message.part(.append(part))).get()
+            }
+            try await promise.futureResult.get()
+            logger?.debug("Appended message to \(mailbox)")
+        } catch {
+            promise.fail(IMAPError(error))
+            throw IMAPError(error)
+        }
+    }
+
+    static func appendParts(tag: String, mailbox: MailboxName, flags: [Flag], message: Data) -> [AppendCommand] {
+        var buffer: ByteBuffer = ByteBufferAllocator().buffer(capacity: message.count)
+        buffer.writeBytes(message)
+        let message: AppendMessage = AppendMessage(
+            options: AppendOptions(flagList: flags),
+            data: AppendData(byteCount: message.count)
+        )
+        return [
+            .start(tag: Command.Tag(stringLiteral: tag), appendingTo: mailbox),
+            .beginMessage(message: message),
+            .messageBytes(buffer),
+            .endMessage,
+            .finish
+        ]
+    }
+
     public init(
         _ server: Server,
         logger: Logger? = Logger(subsystem: "org.alphamail", category: "IMAP")
@@ -433,6 +510,36 @@ private extension ClientBootstrap {
                 try channel.pipeline.syncOperations.addHandlers(handlers)
             }
         }
+    }
+}
+
+/// Waits for the tagged response that ends an `APPEND` and passes every other response along.
+final class AppendHandler: ChannelInboundHandler, RemovableChannelHandler, @unchecked Sendable {
+    typealias InboundIn = Response
+
+    let tag: Command.Tag
+    let promise: EventLoopPromise<Void>
+
+    init(tag: String, promise: EventLoopPromise<Void>) {
+        self.tag = Command.Tag(stringLiteral: tag)
+        self.promise = promise
+    }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        let response: Response = unwrapInboundIn(data)
+        if case .tagged(let tagged) = response, tagged.tag == tag {
+            switch tagged.state {
+            case .ok:
+                promise.succeed(())
+            case .bad(let text), .no(let text):
+                promise.fail(IMAPError.commandFailed(text.text))
+            }
+        }
+        context.fireChannelRead(data)
+    }
+
+    func removeHandler(context: ChannelHandlerContext, removalToken: ChannelHandlerContext.RemovalToken) {
+        context.leavePipeline(removalToken: removalToken)
     }
 }
 

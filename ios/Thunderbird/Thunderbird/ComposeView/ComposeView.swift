@@ -5,20 +5,31 @@
 import Account
 import Core
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Compose and send a plain-text message.
 struct ComposeView: View {
-    /// - Parameter email: Existing message to reply to or forward. Its subject and addresses prefill the draft.
-    init(email: Email? = nil) {
+    /// - Parameters:
+    ///   - email: Existing message to reply to or forward. Its subject and addresses prefill the draft.
+    ///   - deletingDraft: A draft opened for editing; it's removed after the message is sent.
+    init(email: Email? = nil, deletingDraft: Email? = nil) {
         _draft = State(initialValue: ComposeDraft(email))
+        _draftUID = State(initialValue: deletingDraft?.uid)
+        self.deletingDraft = deletingDraft
     }
 
     @Environment(AccountManager.self) private var accountManager
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ComposeDraft
     @State private var isSending: Bool = false
+    @State private var isSavingDraft: Bool = false
     @State private var didSend: Bool = false
+    @State private var didSaveDraft: Bool = false
+    @State private var showLeavePrompt: Bool = false
+    @State private var showFileImporter: Bool = false
+    @State private var draftUID: UID?
     @State private var errorMessage: String?
+    private let deletingDraft: Email?
 
     /// The account the message is sent from.
     private var selectedAccount: Account? {
@@ -28,6 +39,11 @@ struct ComposeView: View {
     /// Whether the send button is enabled.
     private var canSend: Bool {
         selectedAccount != nil && !draft.to.isEmpty && !isSending
+    }
+
+    private var hasContent: Bool {
+        !draft.to.isEmpty || !draft.cc.isEmpty || !draft.bcc.isEmpty || !draft.subject.isEmpty || !draft.body.isEmpty
+            || !draft.attachments.isEmpty
     }
 
     /// Build the message and send it through the account's SMTP server.
@@ -42,7 +58,49 @@ struct ComposeView: View {
         do {
             let email: OutgoingEmail = try draft.outgoingEmail(account: account)
             try await account.smtpClient().send(email)
+            try? await account.saveSentCopy(email.rawMessage, metadata: draft.metadata)
+            if let deletingDraft {
+                try? await account.deleteDraft(deletingDraft)
+            }
             didSend = true
+        } catch {
+            errorMessage = ComposeDraft.errorMessage(for: error)
+        }
+    }
+
+    /// Save the current message to the Drafts mailbox.
+    private func saveDraft() async {
+        guard let account: Account = selectedAccount else { return }
+        guard case .basic = account.authorization else {
+            errorMessage = ComposeDraftError.noPassword.errorDescription
+            return
+        }
+        isSavingDraft = true
+        defer { isSavingDraft = false }
+        do {
+            let email: OutgoingEmail = try draft.outgoingEmail(account: account)
+            _ = try await account.saveDraft(email.rawMessage, metadata: draft.metadata, replacing: draftUID)
+            draftUID = nil  // The old draft has been replaced
+            didSaveDraft = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func addAttachment(_ url: URL) {
+        let accessed: Bool = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        do {
+            let data: Data = try Data(contentsOf: url)
+            guard data.count <= ComposeDraft.attachmentLimitBytes else {
+                errorMessage = NSLocalizedString("compose_error_attachment_too_large", comment: "")
+                return
+            }
+            draft.attachments.append(ComposeAttachment(filename: url.lastPathComponent, data: data))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -67,9 +125,64 @@ struct ComposeView: View {
                 TextEditor(text: $draft.body)
                     .frame(minHeight: 220)
             }
+            Section {
+                ForEach(draft.attachments) { attachment in
+                    HStack {
+                        Image(systemName: "paperclip")
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading) {
+                            Text(attachment.filename)
+                                .lineLimit(1)
+                            Text(attachment.sizeText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(role: .destructive) {
+                            draft.attachments.removeAll { $0.id == attachment.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel(Text("remove_attachment_button"))
+                    }
+                }
+                Button {
+                    showFileImporter = true
+                } label: {
+                    Label("add_attachment_button", systemImage: "paperclip")
+                }
+            } header: {
+                Text("attachments_header")
+            }
         }
         .navigationTitle("compose_title")
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .leading) {
+                Button {
+                    if hasContent && !didSend {
+                        showLeavePrompt = true
+                    } else {
+                        dismiss()
+                    }
+                } label: {
+                    Image(systemName: "chevron.backward")
+                }
+                .accessibilityLabel(Text("back_button"))
+            }
+            ToolbarItem(placement: .trailing) {
+                Button {
+                    Task { await saveDraft() }
+                } label: {
+                    if isSavingDraft {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                }
+                .disabled(isSending || selectedAccount == nil)
+                .accessibilityLabel(Text("save_draft_button"))
+            }
             ToolbarItem(placement: .trailing) {
                 Button(action: {
                     Task { await send() }
@@ -89,10 +202,39 @@ struct ComposeView: View {
                 draft.accountID = accountManager.allAccounts.first?.id
             }
         }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                for url in urls {
+                    addAttachment(url)
+                }
+            case .failure(let error):
+                errorMessage = error.localizedDescription
+            }
+        }
+        .confirmationDialog("compose_leave_title", isPresented: $showLeavePrompt) {
+            Button("save_draft_button") {
+                Task {
+                    await saveDraft()
+                    dismiss()
+                }
+            }
+            Button("discard_button", role: .destructive) {
+                dismiss()
+            }
+            Button("cancel_button", role: .cancel) {}
+        }
         .alert("compose_sent_title", isPresented: $didSend) {
             Button("done_button") {
                 dismiss()
             }
+        }
+        .alert("compose_draft_saved_title", isPresented: $didSaveDraft) {
+            Button("done_button") {}
         }
         .alert(
             "compose_failed_title",
@@ -109,6 +251,14 @@ struct ComposeView: View {
 }
 
 private extension ToolbarItemPlacement {
+    static var leading: Self {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .automatic
+        #endif
+    }
+
     static var trailing: Self {
         #if os(iOS)
         .topBarTrailing

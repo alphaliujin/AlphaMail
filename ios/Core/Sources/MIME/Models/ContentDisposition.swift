@@ -11,16 +11,17 @@ import Foundation
 /// metadata for source file.
 ///
 /// - Important: The parameters are read with `String.parameters`, which has limits. An apostrophe is removed from a
-///   value (`Bob's report.pdf` becomes `Bobs report.pdf`), a `;` inside a quoted file name cuts the name short, spaces
-///   around `=` break the value, and [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) extended names
-///   (`filename*=UTF-8''...`) are ignored, so a non-ASCII file name is lost.
-// TODO: Parse parameters as quoted strings (RFC 2045 and RFC 2231) instead of removing quotes and splitting on
-// `;` (#629). See https://www.rfc-editor.org/rfc/rfc2045 and https://www.rfc-editor.org/rfc/rfc2231.
+///   value (`Bob's report.pdf` becomes `Bobs report.pdf`), a `;` inside a quoted file name cuts the name short, and
+///   spaces around `=` break the value. An [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) extended file name
+///   (`filename*=UTF-8''...`) is decoded separately, so non-ASCII file names survive.
+// TODO: Parse parameters as quoted strings (RFC 2045) instead of removing quotes and splitting on `;` (#629).
+// See https://www.rfc-editor.org/rfc/rfc2045.
 public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresentable, Sendable {
     /// Metadata about the file a part came from: its name, dates and size.
     public struct File: CustomStringConvertible, RawRepresentable, Sendable {
 
-        /// Suggested attachment filename and extension; expressed in ASCII characters
+        /// Suggested attachment filename and extension. A non-ASCII name is encoded with
+        /// [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) when written.
         public let filename: String?
         /// When the file was created, from the `creation-date` parameter.
         public let creationDate: Date?
@@ -41,7 +42,7 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             lazy var formatter: RFC822DateFormatter = RFC822DateFormatter()
             let parameters: [String: String] = description.parameters
             self.init(
-                filename: parameters[.filename],
+                filename: Self.rfc2231Filename(description) ?? parameters[.filename],
                 creationDate: try? formatter.date(from: parameters[.creationDate] ?? ""),
                 modificationDate: try? formatter.date(from: parameters[.modificationDate] ?? ""),
                 readDate: try? formatter.date(from: parameters[.readDate] ?? ""),
@@ -52,7 +53,7 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
         /// Make file metadata from its parts.
         ///
         /// - Parameters:
-        ///   - filename: The suggested name. It's dropped (set to `nil`) if it's empty or isn't ASCII.
+        ///   - filename: The suggested name. It's dropped (set to `nil`) if it's empty.
         ///   - creationDate: When the file was created.
         ///   - modificationDate: When the file was last modified.
         ///   - readDate: When the file was last read.
@@ -64,11 +65,30 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             readDate: Date? = nil,
             size: Int? = nil
         ) {
-            self.filename = !(filename?.ascii ?? "").isEmpty ? filename : nil  // Prevent empty name
+            self.filename = !(filename ?? "").isEmpty ? filename : nil  // Prevent empty name
             self.creationDate = creationDate
             self.modificationDate = modificationDate
             self.readDate = readDate
             self.size = (size ?? 0) > 0 ? size : nil  // Prevent zero-byte size
+        }
+
+        /// Decode the `filename*` parameter, which is `charset'language'percent-encoded-value`.
+        ///
+        /// - Returns: The decoded name, or `nil` when the parameter is missing, uses a charset other than UTF-8, or
+        ///   isn't valid percent-encoded UTF-8.
+        private static func rfc2231Filename(_ description: String) -> String? {
+            guard let value: String = description.rawParameterValue(for: .extendedFilename) else {
+                return nil
+            }
+            let components: [String] = value.components(separatedBy: "'")
+            guard components.count >= 3,
+                components[0].lowercased().trimmed() == "utf-8",
+                let filename: String = components.dropFirst(2).joined(separator: "'").removingPercentEncoding,
+                !filename.isEmpty
+            else {
+                return nil
+            }
+            return filename
         }
 
         // MARK: CustomStringConvertible
@@ -81,7 +101,11 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             lazy var formatter: RFC822DateFormatter = RFC822DateFormatter()
             var rawValue: [String] = []
             if let filename {
-                rawValue.append("\(String.filename)=\"\(filename)\"")
+                if filename.ascii == nil {
+                    rawValue.append("\(String.extendedFilename)=UTF-8''\(filename.rfc2231Encoded)")
+                } else {
+                    rawValue.append("\(String.filename)=\"\(filename)\"")
+                }
             }
             if let creationDate {
                 rawValue.append("\(String.creationDate)=\"\(formatter.string(from: creationDate))\"")
@@ -176,8 +200,36 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
 
 private extension String {
     static var filename: Self { "filename" }
+    static var extendedFilename: Self { "filename*" }
     static var creationDate: Self { "creation-date" }
     static var modificationDate: Self { "modification-date" }
     static var readDate: Self { "read-date" }
     static var size: Self { "size" }
+
+    /// Characters that RFC 2231 leaves unencoded in an extended parameter value.
+    static let rfc2231AllowedCharacters: Foundation.CharacterSet = Foundation.CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$&+-.^_`{|}~"
+    )
+
+    var rfc2231Encoded: Self {
+        addingPercentEncoding(withAllowedCharacters: Self.rfc2231AllowedCharacters) ?? self
+    }
+
+    /// The raw value of a parameter, keeping the quotes and apostrophes that `parameters` removes.
+    func rawParameterValue(for key: Self) -> Self? {
+        for parameter in components(separatedBy: ";") {
+            guard let index: Index = parameter.firstIndex(of: "=") else {
+                continue
+            }
+            guard String(parameter[..<index]).lowercased().trimmed() == key else {
+                continue
+            }
+            var value: String = String(parameter[parameter.index(after: index)...]).trimmed()
+            if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+                value = String(value.dropFirst().dropLast())
+            }
+            return value
+        }
+        return nil
+    }
 }

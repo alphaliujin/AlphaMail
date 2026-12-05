@@ -79,38 +79,12 @@ struct RequestEncoder: MessageToByteEncoder {
         case .data:
             out.writeString("DATA")
         case .transferData(let email):
-            out.writeString("From: \(headerAddress(email.sender))\(crlf)")
-            out.writeString("To: \(email.recipients.map(headerAddress).joined(separator: ", "))\(crlf)")
-            if !email.copied.isEmpty {
-                out.writeString("Cc: \(email.copied.map(headerAddress).joined(separator: ", "))\(crlf)")
-            }
-            out.writeString("Date: \(email.date.rfc822Format())\(crlf)")
-            out.writeString("Message-ID: \(email.messageID)\(crlf)")
-            out.writeString("Subject: \(headerValue(email.subject))\(crlf)")
-            out.writeString("MIME-Version: 1.0\(crlf)")
-            out.writeBytes(email.body.rawValue.dotStuffed())
+            out.writeBytes(email.rawMessage.dotStuffed())
             out.writeString("\(crlf).")
         case .quit:
             out.writeString("QUIT")
         }
         out.writeString(crlf)
-    }
-
-    /// An address with its display name encoded when it isn't ASCII.
-    private func headerAddress(_ address: EmailAddress) -> String {
-        guard let label: String = address.label, !label.isEmpty else {
-            return address.value
-        }
-        return "\(headerValue(label)) <\(address.value)>"
-    }
-
-    /// Header text with line breaks removed and, when it isn't ASCII, encoded as an RFC 2047 word.
-    private func headerValue(_ text: String) -> String {
-        let text: String =
-            text
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-        return (try? text.headerEncoded()) ?? text
     }
 }
 

@@ -65,6 +65,7 @@ struct DrawerView: View {
     DrawerView(showDrawer: $showDrawer)
         .environment(accountManager)
         .environment(mailboxManager)
+        .environment(MailboxSelection())
 }
 
 /// The scrollable contents of the drawer: one `AccountFolderDisclosureView` for each account in the `AccountManager`.
@@ -85,7 +86,7 @@ struct DrawerContent: View {
     var body: some View {
         VStack(alignment: .leading) {
             ForEach(unifiedMailboxManager.mailboxManagers, id: \.account.id) { manager in
-                AccountFolderDisclosureView()
+                AccountFolderDisclosureView(showDrawer: $showDrawer)
                     .environment(manager.folderManager)
                     .error(error(of: manager))
             }

@@ -90,12 +90,25 @@ extension Mailbox {
     init(_ mailbox: (IMAP.Mailbox, IMAP.Mailbox.Status?), id: String? = nil) {
         self.name = mailbox.0.path.name.description
         self.pathSeparator = mailbox.0.path.pathSeparator
-        self.role = mailbox.0.path.suggestedRole  // Map JMAP mailbox roles to IMAP mailboxes
+        self.role = Self.specialUseRole(mailbox.0.attributes) ?? mailbox.0.path.suggestedRole  // Prefer RFC 6154 attributes
         self.rights = mailbox.0.path.suggestedRights  // Shim mailbox permissions until IMAP MYRIGHTS implemented
         self.isSubscribed = !mailbox.0.attributes.filter({ $0 == .subscribed }).isEmpty
         self.unreadEmails = mailbox.1?.unseenCount
         self.totalEmails = mailbox.1?.messageCount
         self.id = id ?? UUID().uuidString(1)  // Transfer UUID or autogenenrate new one
+    }
+
+    private static let specialUseRoles: [(IMAP.Mailbox.Attribute, Mailbox.Role)] = [
+        ("\\Sent", .sent),
+        ("\\Drafts", .drafts),
+        ("\\Trash", .trash),
+        ("\\Archive", .archive),
+        ("\\Junk", .junk),
+        ("\\Inbox", .inbox)
+    ]
+
+    private static func specialUseRole(_ attributes: [IMAP.Mailbox.Attribute]) -> Mailbox.Role? {
+        specialUseRoles.first { attributes.contains($0.0) }?.1
     }
 
     /// Creates a `Mailbox` from a JMAP mailbox value.

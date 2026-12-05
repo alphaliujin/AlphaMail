@@ -73,6 +73,20 @@ struct ListCommandTests {
         #expect(actual == expected)
     }
 
+    //Expect: Keep `SPECIAL-USE`.
+    //Case: When the server advertises `LIST-EXTENDED` and `SPECIAL-USE`.
+    @Test func filtered_keepsSpecialUse_whenServerAdvertisesIt() {
+        // Arrange
+        let input: Set<IMAP.Capability> = [.listExtended, .specialUse]
+        let expected: [ReturnOption] = [Self.subscribed, .specialUse]
+
+        // Act
+        let actual = [ReturnOption].standard.filtered(input)
+
+        // Assert
+        #expect(actual == expected)
+    }
+
     // MARK: Command
 
     //Expect: Send `LIST` with no `RETURN` clause.
@@ -97,6 +111,21 @@ struct ListCommandTests {
         // Arrange
         let input: ListCommand = ListCommand(options: .standard.filtered([.listExtended, .listStatus]), wildcard: .wildcard)
         let expected = "A01 LIST \"\" \"*\" RETURN (SUBSCRIBED STATUS (MESSAGES RECENT UNSEEN))\r\n"
+
+        // Act
+        let exchange: CommandExchange<ListCommand> = try CommandExchange(input)
+        let actual = try exchange.sent()
+
+        // Assert
+        #expect(actual == expected)
+    }
+
+    //Expect: Send `LIST` asking for special-use attributes.
+    //Case: When the server advertises `LIST-EXTENDED` and `SPECIAL-USE`.
+    @Test func list_sendsSpecialUseReturnOption_whenServerAdvertisesIt() throws {
+        // Arrange
+        let input: ListCommand = ListCommand(options: .standard.filtered([.listExtended, .specialUse]), wildcard: .wildcard)
+        let expected = "A01 LIST \"\" \"*\" RETURN (SUBSCRIBED SPECIAL-USE)\r\n"
 
         // Act
         let exchange: CommandExchange<ListCommand> = try CommandExchange(input)

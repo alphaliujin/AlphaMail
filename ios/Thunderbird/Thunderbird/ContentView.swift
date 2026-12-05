@@ -8,6 +8,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @State private var isPresented: Bool = false
+    @State private var selection: MailboxSelection = MailboxSelection()
 
     // MARK: View
     var body: some View {
@@ -15,7 +16,7 @@ struct ContentView: View {
             if accountManager.allAccounts.isEmpty {
                 WelcomeScreen($isPresented)
             } else {
-                EmailListView()
+                EmailListView(selection: selection)
             }
         }
         .sheet(isPresented: $isPresented) {

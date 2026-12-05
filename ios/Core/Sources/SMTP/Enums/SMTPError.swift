@@ -2,10 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import EmailAddress
+
 /// The errors from sending mail. ``SMTPClient`` throws `SMTPError`.
 public enum SMTPError: Error, CustomStringConvertible, Equatable {
     /// The recipient's address is empty.
     case emailRecipientNotFound
+    /// The message couldn't be sent to this recipient, so the send stopped. Recipients before it already have the email.
+    indirect case recipientFailed(EmailAddress, SMTPError)
     /// The server closed the connection before the send finished.
     case remoteConnectionClosed
     /// The connection should be encrypted, but TLS wasn't in place when it was needed.
@@ -26,6 +30,7 @@ public enum SMTPError: Error, CustomStringConvertible, Equatable {
     public var description: String {
         switch self {
         case .emailRecipientNotFound: "Email recipient not found"
+        case .recipientFailed(let recipient, let error): "Sending to \(recipient) failed: \(error)"
         case .remoteConnectionClosed: "Remote connection closed"
         case .requiredTLSNotConfigured: "Required TLS not configured"
         case .responseNotDecoded: "Response not decoded"

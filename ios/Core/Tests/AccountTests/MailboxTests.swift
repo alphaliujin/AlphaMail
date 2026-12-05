@@ -44,4 +44,57 @@ struct MailboxTests {
         // Assert
         #expect(actual == expected)
     }
+
+    //Expect: Use the special-use attribute as the role.
+    //Case: When the server reports `\Sent` for a mailbox with a localized name.
+    @Test func init_usesSentAttributeForRole() throws {
+        // Arrange
+        let input: IMAP.Mailbox = IMAP.Mailbox(
+            attributes: ["\\Sent"],
+            path: try IMAP.Mailbox.Path(name: "Gesendet", pathSeparator: "/"),
+            extensions: [:]
+        )
+        let expected: Mailbox.Role? = .sent
+
+        // Act
+        let actual = Mailbox((input, nil)).role
+
+        // Assert
+        #expect(actual == expected)
+    }
+
+    //Expect: Use the special-use attribute even when the name is in another language.
+    //Case: When the server reports `\Trash` for a localized mailbox name.
+    @Test func init_usesTrashAttribute_whenNameIsLocalized() throws {
+        // Arrange
+        let input: IMAP.Mailbox = IMAP.Mailbox(
+            attributes: ["\\Trash"],
+            path: try IMAP.Mailbox.Path(name: "垃圾桶", pathSeparator: "/"),
+            extensions: [:]
+        )
+        let expected: Mailbox.Role? = .trash
+
+        // Act
+        let actual = Mailbox((input, nil)).role
+
+        // Assert
+        #expect(actual == expected)
+    }
+
+    //Expect: Fall back to the English name when the server reports no special-use attribute.
+    //Case: When an older server lists `Sent Mail` without `SPECIAL-USE`.
+    @Test func init_fallsBackToName_whenNoSpecialUseAttribute() throws {
+        // Arrange
+        let input: IMAP.Mailbox = IMAP.Mailbox(
+            path: try IMAP.Mailbox.Path(name: "Sent Mail", pathSeparator: "/"),
+            extensions: [:]
+        )
+        let expected: Mailbox.Role? = .sent
+
+        // Act
+        let actual = Mailbox((input, nil)).role
+
+        // Assert
+        #expect(actual == expected)
+    }
 }

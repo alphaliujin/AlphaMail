@@ -71,6 +71,17 @@ xcodebuild build \
 - NSFOCUS external probes 996 and 995 in parallel and reports rejected incoming credentials separately from an unreachable server
 - POP3 probe distinguishes `authenticationFailed` from `unreachable` (`POP3Probe.probe`)
 
+## M6 changes (P1: mail core alignment)
+
+- IMAP SPECIAL-USE mailbox roles, UID STORE/COPY/MOVE, streaming APPEND for sent copies
+- MIME RFC 2231 attachment filenames; compose sends multipart/mixed with attachments (10 MB each, 20 MB total)
+- Local per-account mail store for POP3 sent copies, drafts, read and flagged state; POP3 delete commits with QUIT
+- Real mailbox list, message list with swipe actions, reading pane with HTML body, attachments and QuickLook preview
+- Drafts: save, resume editing, delete after send; sent copies saved to the server (IMAP) or locally (POP3)
+- A failed recipient is named in the send error and no sent copy is saved
+- Remote content blocked by default until the reader taps "Show Remote Content"; links open externally
+- Details and verification: `AlphaMail-iPhone-M6记录.md`
+
 ## TestFlight
 
 Before uploading, create the app record once in App Store Connect (My Apps → + → New App):

@@ -10,6 +10,7 @@
 import POP3
 @_exported import SMTP
 import Foundation
+import Synchronization
 
 /// Represents a user email account, including configuration, identities, servers, and authorization information.
 ///
@@ -385,7 +386,14 @@ extension Account {
             for entry in entries.sorted(by: { $0.index > $1.index }).prefix(50) {
                 guard let uid: String = identifiers[entry.index] else { continue }
                 let headers: String = try await client.top(entry.index, lines: 0)
-                if let email: Email = Email(rawMessage: Data(headers.utf8), uid: uid) {
+                if var email: Email = Email(rawMessage: Data(headers.utf8), uid: uid) {
+                    let local: (read: Bool, flagged: Bool) = await localStore.flags(for: uid)
+                    if local.read {
+                        email.flags.insert(.seen)
+                    }
+                    if local.flagged {
+                        email.flags.insert(.flagged)
+                    }
                     emails.append(email)
                 }
             }
@@ -425,14 +433,44 @@ extension Account {
         case .jmap:
             throw AccountError.emailAddressNotSupported
         case .pop3:
+            if let kind: LocalMailboxKind = Self.localMailboxKind(for: email.mailboxName) {
+                let data: Data = try await localStore.message(email.id, kind: kind)
+                guard
+                    var fetched: Email = Email(
+                        rawMessage: data,
+                        uid: email.id,
+                        mailboxName: email.mailboxName ?? "local:\(kind.rawValue)"
+                    )
+                else {
+                    throw POP3Error.invalidResponse("Local message \(email.id) not decoded")
+                }
+                if kind == .sent {
+                    fetched.flags.insert(.seen)
+                }
+                let local: (read: Bool, flagged: Bool) = await localStore.flags(for: email.id)
+                if local.read {
+                    fetched.flags.insert(.seen)
+                }
+                if local.flagged {
+                    fetched.flags.insert(.flagged)
+                }
+                return fetched
+            }
             let client: POP3Client = try await pop3Client
             let identifiers: [Int: String] = try await client.uidl()
             guard let index: Int = identifiers.first(where: { $0.value == email.id })?.key else {
                 throw POP3Error.invalidResponse("UIDL \(email.id) not found")
             }
             let rawMessage: String = try await client.retrieve(index)
-            guard let fetched: Email = Email(rawMessage: Data(rawMessage.utf8), uid: email.id) else {
+            guard var fetched: Email = Email(rawMessage: Data(rawMessage.utf8), uid: email.id) else {
                 throw POP3Error.invalidResponse("Message \(email.id) not decoded")
+            }
+            let local: (read: Bool, flagged: Bool) = await localStore.flags(for: email.id)
+            if local.read {
+                fetched.flags.insert(.seen)
+            }
+            if local.flagged {
+                fetched.flags.insert(.flagged)
             }
             return fetched
         }
@@ -463,7 +501,26 @@ extension Account {
         case .pop3:
             let client: POP3Client = try await pop3Client
             let stat: (count: Int, size: Int) = try await client.stat()
-            return [Mailbox("INBOX", role: .inbox, totalEmails: stat.count, id: "INBOX")]
+            return [Mailbox("INBOX", role: .inbox, totalEmails: stat.count, id: "INBOX")] + Self.localMailboxes()
+        }
+    }
+
+    /// The local sent and drafts folders every POP3 account has besides its inbox.
+    static func localMailboxes() -> [Mailbox] {
+        [
+            Mailbox(NSLocalizedString("local_sent_mailbox", comment: ""), role: .sent, id: "local:sent"),
+            Mailbox(NSLocalizedString("local_drafts_mailbox", comment: ""), role: .drafts, id: "local:drafts")
+        ]
+    }
+
+    static func localMailboxKind(for mailboxID: String?) -> LocalMailboxKind? {
+        switch mailboxID {
+        case "local:sent":
+            .sent
+        case "local:drafts":
+            .drafts
+        default:
+            nil
         }
     }
 
@@ -480,8 +537,33 @@ extension Account {
             let client: JMAPClient = try await jmapClient
             return try await client.emails(in: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)).map { Email($0) }
         case .pop3:
+            if let kind: LocalMailboxKind = Self.localMailboxKind(for: mailbox.id) {
+                return try await localEmails(kind: kind)
+            }
             return try await emails(in: mailbox)
         }
+    }
+
+    private func localEmails(kind: LocalMailboxKind) async throws -> [Email] {
+        var emails: [Email] = []
+        for message in try await localStore.messages(kind) {
+            let data: Data = try await localStore.message(message.id, kind: kind)
+            guard var email: Email = Email(rawMessage: data, uid: message.id, mailboxName: "local:\(kind.rawValue)") else {
+                continue
+            }
+            if kind == .sent {
+                email.flags.insert(.seen)
+            }
+            let local: (read: Bool, flagged: Bool) = await localStore.flags(for: message.id)
+            if local.read {
+                email.flags.insert(.seen)
+            }
+            if local.flagged {
+                email.flags.insert(.flagged)
+            }
+            emails.append(email)
+        }
+        return emails
     }
 
     /// Create a mailbox with the given name.
@@ -552,6 +634,230 @@ extension Account {
             throw POP3Error.unsupported("mailbox management")
         }
     }
+}
+
+/// Extends `Account` with message actions on the account's incoming server.
+extension Account {
+    /// The first mailbox with the given role.
+    ///
+    /// - Parameters:
+    ///   - role: The role to look for, such as `.trash` or `.archive`.
+    ///   - mailboxes: The account's mailboxes, in server order.
+    /// - Returns: The matching mailbox, or `nil` if the account has none.
+    static func mailbox(for role: Mailbox.Role, in mailboxes: [Mailbox]) -> Mailbox? {
+        mailboxes.first { $0.role == role }
+    }
+
+    /// The first mailbox with the given role on the account's incoming server.
+    public func mailbox(for role: Mailbox.Role) async throws -> Mailbox? {
+        Self.mailbox(for: role, in: try await mailboxes())
+    }
+
+    /// Mark a message read or unread.
+    public func setRead(_ read: Bool, on email: Email) async throws {
+        try await set([.seen], add: read, on: email)
+    }
+
+    /// Mark a message flagged or unflagged.
+    public func setFlagged(_ flagged: Bool, on email: Email) async throws {
+        try await set([.flagged], add: flagged, on: email)
+    }
+
+    /// Move a message to another mailbox.
+    public func move(_ email: Email, to mailbox: Mailbox) async throws {
+        switch emailProtocol {
+        case .imap:
+            guard let uid: UID = email.uid else {
+                throw IMAPError.capabilityNotSupported("UID")
+            }
+            let client: IMAPClient = try await imapClient
+            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
+            try await client.move(uid: uid, to: IMAP.Mailbox.Name(mailbox.name))
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            throw POP3Error.unsupported("move")
+        }
+    }
+
+    /// Delete a message, moving it to the trash mailbox when the account has one.
+    public func delete(_ email: Email) async throws {
+        switch emailProtocol {
+        case .imap:
+            if let trash: Mailbox = try await mailbox(for: .trash), trash.name != email.mailboxName {
+                try await move(email, to: trash)
+            } else {
+                guard let uid: UID = email.uid else {
+                    throw IMAPError.capabilityNotSupported("UID")
+                }
+                let client: IMAPClient = try await imapClient
+                try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
+                try await client.store([.deleted], add: true, uid: uid)
+                try await client.expunge()
+            }
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            if let kind: LocalMailboxKind = Self.localMailboxKind(for: email.mailboxName) {
+                try await localStore.delete(email.id, kind: kind)
+                return
+            }
+            let client: POP3Client = try await pop3Client
+            let identifiers: [Int: String] = try await client.uidl()
+            guard let index: Int = identifiers.first(where: { $0.value == email.id })?.key else {
+                throw POP3Error.invalidResponse("UIDL \(email.id) not found")
+            }
+            try await POP3DeleteSequence.run(client, index: index)
+            try await localStore.setRead(false, uid: email.id)
+            try await localStore.setFlagged(false, uid: email.id)
+        }
+    }
+
+    /// Archive a message, moving it to the archive mailbox.
+    public func archive(_ email: Email) async throws {
+        switch emailProtocol {
+        case .imap:
+            guard let archive: Mailbox = try await mailbox(for: .archive) else {
+                throw IMAPError.capabilityNotSupported("ARCHIVE")
+            }
+            try await move(email, to: archive)
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            throw POP3Error.unsupported("archive")
+        }
+    }
+
+    /// Save a copy of a sent message in the Sent mailbox, or in the local store when there is no usable Sent folder.
+    public func saveSentCopy(_ rawMessage: Data, metadata: LocalMessageMetadata) async throws {
+        if emailProtocol == .imap,
+            let sent: Mailbox = try? await mailbox(for: .sent, creating: "Sent")
+        {
+            do {
+                let client: IMAPClient = try await imapClient
+                try await client.append(rawMessage, to: IMAP.Mailbox.Name(sent.name), flags: [.seen])
+                return
+            } catch {
+                // Keep the copy locally rather than lose it
+            }
+        }
+        _ = try await localStore.save(
+            rawMessage,
+            kind: .sent,
+            subject: metadata.subject,
+            recipients: metadata.recipients,
+            date: metadata.date
+        )
+    }
+
+    /// Save a draft in the Drafts mailbox, or in the local store when there is no usable Drafts folder.
+    ///
+    /// - Parameters:
+    ///   - rawMessage: The message to save.
+    ///   - metadata: The details shown in the local drafts list.
+    ///   - replacing: A draft to remove after the new one is saved.
+    /// - Returns: The new draft's UID, when known.
+    public func saveDraft(_ rawMessage: Data, metadata: LocalMessageMetadata, replacing: UID? = nil) async throws -> UID? {
+        if emailProtocol == .imap,
+            let drafts: Mailbox = try? await mailbox(for: .drafts, creating: "Drafts")
+        {
+            do {
+                let client: IMAPClient = try await imapClient
+                try await client.select(mailbox: IMAP.Mailbox.Name(drafts.name))
+                if let replacing {
+                    try await client.store([.deleted], add: true, uid: replacing)
+                    try await client.expunge()
+                }
+                try await client.append(rawMessage, to: IMAP.Mailbox.Name(drafts.name), flags: [.draft])
+                return nil  // APPEND doesn't report the new UID here
+            } catch {
+                // Keep the draft locally rather than lose it
+            }
+        }
+        _ = try await localStore.save(
+            rawMessage,
+            kind: .drafts,
+            subject: metadata.subject,
+            recipients: metadata.recipients,
+            date: metadata.date
+        )
+        return nil
+    }
+
+    /// Permanently remove a draft from the Drafts mailbox.
+    public func deleteDraft(_ email: Email) async throws {
+        switch emailProtocol {
+        case .imap:
+            guard let uid: UID = email.uid else {
+                throw IMAPError.capabilityNotSupported("UID")
+            }
+            let client: IMAPClient = try await imapClient
+            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "Drafts"))
+            try await client.store([.deleted], add: true, uid: uid)
+            try await client.expunge()
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            try await localStore.delete(email.id, kind: .drafts)
+        }
+    }
+
+    /// The first mailbox with a role, creating a folder with the given name when there is none.
+    private func mailbox(for role: Mailbox.Role, creating name: String) async throws -> Mailbox? {
+        var listed: [Mailbox] = try await mailboxes()
+        if let mailbox: Mailbox = Self.mailbox(for: role, in: listed) {
+            return mailbox
+        }
+        if let mailbox: Mailbox = listed.first(where: { $0.name == name }) {
+            return mailbox
+        }
+        try? await createMailbox(name)
+        listed = try await mailboxes()
+        return Self.mailbox(for: role, in: listed) ?? listed.first(where: { $0.name == name })
+    }
+
+    private func set(_ flags: [Flag], add: Bool, on email: Email) async throws {
+        switch emailProtocol {
+        case .imap:
+            guard let uid: UID = email.uid else {
+                throw IMAPError.capabilityNotSupported("UID")
+            }
+            let client: IMAPClient = try await imapClient
+            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
+            try await client.store(flags, add: add, uid: uid)
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            if flags.contains(.seen) {
+                try await localStore.setRead(add, uid: email.id)
+            }
+            if flags.contains(.flagged) {
+                try await localStore.setFlagged(add, uid: email.id)
+            }
+        }
+    }
+}
+
+/// Extends `Account` with the on-device store for local folders and POP3 message flags.
+extension Account {
+    /// The account's local store, shared by every caller for the account.
+    public var localStore: LocalMailStore {
+        Self.localStores.withLock { stores in
+            if let store: LocalMailStore = stores[id] {
+                return store
+            }
+            let store: LocalMailStore = LocalMailStore(accountID: id)
+            stores[id] = store
+            return store
+        }
+    }
+
+    /// Replace the local store for an account. Used by tests to point the store at a temporary directory.
+    static func setLocalStore(_ store: LocalMailStore, for id: UUID) {
+        Self.localStores.withLock { $0[id] = store }
+    }
+
+    private static let localStores: Mutex<[UUID: LocalMailStore]> = Mutex([:])
 }
 
 /// Private extension providing DNS-based checks for fastmail domains.
