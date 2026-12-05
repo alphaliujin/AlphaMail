@@ -424,6 +424,36 @@ extension Account {
         }
     }
 
+    /// Search a mailbox, newest first.
+    ///
+    /// IMAP accounts search on the server and fetch the matching headers. POP3 accounts and local mail folders match
+    /// the messages they already load. An empty query returns no results without connecting.
+    ///
+    /// - Parameters:
+    ///   - query: The text to look for in the subject, addresses or body.
+    ///   - mailbox: The mailbox to search.
+    /// - Throws: An error if selecting the mailbox or searching fails.
+    /// - Returns: The matching emails.
+    public func search(_ query: String, in mailbox: Mailbox) async throws -> [Email] {
+        let trimmed: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        switch emailProtocol {
+        case .imap:
+            let client: IMAPClient = try await imapClient
+            let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            let uids: [UID] = try await client.search(text: trimmed)
+            guard let identifiers: IMAP.UIDSet = IMAP.UIDSet(uids) else { return [] }
+            let messages: MessageSet = try await client.fetch(uid: identifiers)
+            return messages.keys.sorted().reversed().map {
+                Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+            }
+        case .jmap:
+            throw AccountError.emailAddressNotSupported
+        case .pop3:
+            return try await emails(inMailbox: mailbox).filter { $0.matches(trimmed) }
+        }
+    }
+
     /// Fetches a single email by its identifier.
     ///
     /// UIDs are only unique within a mailbox, so this opens the email's `mailboxName` before fetching. An email

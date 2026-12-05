@@ -29,7 +29,7 @@ extension UIDSet {
     }
 
     /// Create a set from identifiers, or `nil` when there are none.
-    init?(_ uids: [UID]) {
+    public init?(_ uids: [UID]) {
         var set: NIOIMAPCore.UIDSet = NIOIMAPCore.UIDSet()
         for uid in uids {
             set.insert(uid)

@@ -111,6 +111,22 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
 
 /// Extends `Email` with computed properties for GMail id's.
 extension Email {
+    /// Whether the subject, any address, or the body contains `query`, ignoring case.
+    ///
+    /// - Parameter query: The text to look for. A blank query matches nothing.
+    /// - Returns: `true` when any searchable field contains the query.
+    public func matches(_ query: String) -> Bool {
+        let trimmed: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let values: [String] =
+            [subject ?? ""]
+            + (from + sender + replyTo + to + cc + bcc).flatMap { address in
+                address.addresses.flatMap { [$0.label ?? "", $0.value] }
+            }
+            + [body?.text ?? "", body?.preview ?? ""]
+        return values.contains { $0.localizedCaseInsensitiveContains(trimmed) }
+    }
+
     /// Returns the Gmail message ID extracted from the email's last message id.
     ///
     /// - Returns: A UInt64 representing the Gmail message ID, or nil if not found.
