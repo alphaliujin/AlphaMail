@@ -88,6 +88,15 @@ public actor MailSync {
         return stream
     }
 
+    /// Disconnect the sync engine's dedicated connection.
+    ///
+    /// The engine is not usable afterwards; callers that drop it, such as a UI model rebuilding after a failure, close
+    /// it so the server isn't left with an idle connection.
+    public func close() {
+        imapClient?.disconnect()
+        pop3Client?.disconnect()
+    }
+
     /// Sync the given mailboxes in order, then backfill message content.
     ///
     /// Only one run is active per account: a trigger that arrives while a run is in progress joins that run's queue

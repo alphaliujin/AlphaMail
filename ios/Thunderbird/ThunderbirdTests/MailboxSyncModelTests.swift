@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import Account
+@testable import Account
 import Foundation
 import Synchronization
 import Testing
@@ -38,6 +38,124 @@ struct MailboxSyncModelTests {
         #expect(fixture.model.emails.map(\.uid) == [UID(2), UID(1)])
         #expect(fixture.notifications.observations.count == 2)
         #expect(fixture.notifications.delivered.map(\.subject) == ["Message 2"])
+    }
+
+    @Test func model_concurrentLoads_createOneSync() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1)])
+        let gate: Gate = Gate()
+        let calls: Counter = Counter()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in
+                await calls.increment()
+                await gate.wait()
+                return MailSync(accountID: account.id, store: store, client: client)
+            }
+        )
+
+        let first: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        await Self.waitUntil { await calls.value == 1 }
+        let second: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        await first.value
+        await second.value
+
+        #expect(await calls.value == 1)
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+    }
+
+    @Test func model_emptyStore_showsMailboxCacheUntilSynced() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory.appending(path: "Mail"))
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let cache: MailboxCache = MailboxCache(accountID: account.id, directory: directory.appending(path: "Cache"))
+        Account.setMailboxCache(cache, for: account.id)
+        try await cache.save([Email(subject: "Legacy", uid: UID(1), mailboxName: "INBOX")], mailbox: inbox)
+
+        let client: TestSyncClient = TestSyncClient(uids: [UID(2)], gate: Gate())
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) }
+        )
+
+        let load: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        await Self.waitUntil { model.isShowingCachedMail }
+        #expect(model.emails.map(\.subject) == ["Legacy"])
+
+        await client.gate?.open()
+        await load.value
+
+        #expect(!model.isShowingCachedMail)
+        #expect(model.emails.map(\.uid) == [UID(2)])
+        #expect(model.emails.map(\.subject) == ["Message 2"])
+    }
+
+    @Test func model_pop3LocalMailbox_doesNotUseStoreOrSync() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Self.pop3Account()
+        let localStore: LocalMailStore = LocalMailStore(accountID: account.id, directory: directory)
+        Account.setLocalStore(localStore, for: account.id)
+        let saved: LocalMessage = try await localStore.save(
+            Data("Subject: Hello\r\n\r\nbody".utf8),
+            kind: .sent,
+            subject: "Hello",
+            recipients: ["you@example.com"],
+            date: .now
+        )
+        let calls: Counter = Counter()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in throw TestError.storeUnavailable },
+            notify: { _, _, _ in },
+            syncFactory: { _, _ in
+                await calls.increment()
+                throw TestError.storeUnavailable
+            }
+        )
+
+        await model.load(mailbox: Mailbox("Sent", role: .sent, id: "local:sent"), account: account)
+
+        #expect(model.emails.map(\.id) == [saved.id])
+        #expect(model.emails.map(\.subject) == ["Hello"])
+        #expect(model.syncError == nil)
+        #expect(await calls.value == 0)
+    }
+
+    @Test func pop3StoreRows_keepUIDLAsID_andMirrorActionFlags() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Self.pop3Account()
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory.appending(path: "Mail"))
+        Account.setMailStore(store, for: account.id)
+        Account.setLocalStore(LocalMailStore(accountID: account.id, directory: directory.appending(path: "Local")), for: account.id)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.insert([Email(subject: "Stored", uid: UID(7), mailboxName: "INBOX")], in: inbox)
+        try await store.insertPOP3Mapping(uidl: "uidl-7", uid: UID(7), in: inbox)
+
+        let listed: [Email] = try await store.messages(in: inbox)
+        #expect(listed.map(\.id) == ["uidl-7"])
+        let listedEmail: Email = try #require(listed.first)
+        try await store.saveRawMessage(Data("Subject: Stored\r\n\r\nbody".utf8), for: listedEmail)
+        let cached: Email = try #require(try await store.emailContent(for: listedEmail))
+        #expect(cached.id == "uidl-7")
+        #expect(cached.uid == UID(7))
+
+        try await account.setRead(true, on: cached)
+        try await account.setFlagged(true, on: cached)
+
+        let flags: Set<IMAP.Flag>? = try await store.flags(in: inbox, uid: UID(7))
+        #expect(flags?.contains(.seen) == true)
+        #expect(flags?.contains(.flagged) == true)
     }
 }
 
@@ -93,6 +211,67 @@ private final class NotificationRecorder {
     }
 }
 
+private enum TestError: Error {
+    case storeUnavailable
+}
+
+private actor Counter {
+    private(set) var value: Int = 0
+
+    func increment() {
+        value += 1
+    }
+}
+
+private actor Gate {
+    private var isOpen: Bool = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for waiter in waiters {
+            waiter.resume()
+        }
+        waiters.removeAll()
+    }
+}
+
+private extension MailboxSyncModelTests {
+    static func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    }
+
+    static func pop3Account() -> Account {
+        Account(
+            name: "me@example.com",
+            identities: [EmailAddress("me@example.com")],
+            servers: [
+                Server(
+                    .pop3,
+                    connectionSecurity: .none,
+                    authenticationType: .password,
+                    username: "me@example.com",
+                    hostname: "localhost"
+                )
+            ]
+        )
+    }
+
+    static func waitUntil(_ condition: @MainActor () async -> Bool) async {
+        for _ in 0..<1_000 {
+            if await condition() {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
 private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
     private struct State: Sendable {
         var uids: [UID]
@@ -105,9 +284,11 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
     }
 
     private let state: Mutex<State>
+    let gate: Gate?
 
-    init(uids: [UID]) {
+    init(uids: [UID], gate: Gate? = nil) {
         state = Mutex(State(uids: uids))
+        self.gate = gate
     }
 
     var uids: [UID] {
@@ -116,7 +297,8 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
     }
 
     func select(mailbox: String) async throws -> MailboxSyncStatus {
-        state.withLock { state in
+        await gate?.wait()
+        return state.withLock { state in
             state.selectedMailbox = mailbox
             return state.status
         }

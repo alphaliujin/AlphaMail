@@ -41,9 +41,9 @@ struct EmailListView: View {
         return accountManager.allAccounts.first
     }
 
-    /// Whether the list shows cached mail because its last sync failed.
+    /// Whether the list shows cached mail because its last sync failed or the store has nothing yet.
     private var isOffline: Bool {
-        model.syncError != nil && !model.emails.isEmpty
+        (model.syncError != nil || model.isShowingCachedMail) && !model.emails.isEmpty
     }
 
     private var availability: EmailActionAvailability {
@@ -124,7 +124,7 @@ struct EmailListView: View {
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityHidden(showDrawer)
                     .swipeActions(edge: .trailing) {
-                        if model.syncError == nil {
+                        if model.syncError == nil, !model.isShowingCachedMail {
                             if availability.canDelete {
                                 Button(role: .destructive) {
                                     Task { await perform { try await $0.delete(email) } }

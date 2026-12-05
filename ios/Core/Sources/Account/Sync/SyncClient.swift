@@ -38,6 +38,13 @@ public protocol SyncIMAPClient: Sendable {
     func fetchComplete(uid: UID) async throws -> Data
     func fetchSections(uid: UID, sections: [SectionSpecifier]) async throws -> [SectionSpecifier: Data]
     func fetchBodyStructure(uid: UID) async throws -> BodyStructure?
+    /// Close the client's connection, when it owns one.
+    func disconnect()
+}
+
+extension SyncIMAPClient {
+    /// A client without its own connection has nothing to close.
+    public func disconnect() {}
 }
 
 /// Adapts ``IMAPClient`` to ``SyncIMAPClient``.
@@ -129,5 +136,9 @@ public final class IMAPClientAdapter: SyncIMAPClient, @unchecked Sendable {
     public func fetchBodyStructure(uid: UID) async throws -> BodyStructure? {
         let message: IMAP.Message = try await client.fetch(uid: uid, attributes: [.bodyStructure(extensions: true)])
         return message.bodyStructure
+    }
+
+    public func disconnect() {
+        try? client.disconnect()
     }
 }

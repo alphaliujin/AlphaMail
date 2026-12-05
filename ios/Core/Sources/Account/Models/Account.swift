@@ -439,24 +439,49 @@ extension Account {
                     emails.append((email, entry.index))
                 }
             }
-            let expiredIndexes: [Int] = POP3Retention.expiredIndexes(
-                seen: await localStore.seenDates(),
-                policy: deletePolicy,
-                identifiers: identifiers,
-                now: .now
-            )
-            if !expiredIndexes.isEmpty {
-                let expiredUIDs: Set<String> = Set(expiredIndexes.compactMap { identifiers[$0] })
-                do {
-                    try await POP3DeleteSequence.run(client, indexes: expiredIndexes)
-                    await localStore.removeSeen(expiredUIDs)
-                    let deleted: Set<Int> = Set(expiredIndexes)
-                    emails.removeAll { deleted.contains($0.index) }
-                } catch {
-                    // The messages stay on the server; their first-seen dates are kept so the next sync retries.
-                }
-            }
+            let deletedUIDLs: Set<String> = await performPOP3Retention(identifiers: identifiers)
+            emails.removeAll { deletedUIDLs.contains($0.email.id) }
             return emails.map(\.email)
+        }
+    }
+
+    /// Apply the account's delete policy to the mail kept on the POP3 server.
+    ///
+    /// - Throws: An error if the server's message list can't be read.
+    /// - Returns: The UIDLs of the messages deleted from the server.
+    @discardableResult
+    public func performPOP3Retention() async throws -> Set<String> {
+        guard emailProtocol == .pop3 else {
+            return []
+        }
+        let client: POP3Client = try await pop3Client
+        let identifiers: [Int: String] = try await client.uidl()
+        return await performPOP3Retention(identifiers: identifiers)
+    }
+
+    /// Delete the messages that outlived the delete policy, recording which messages the server currently holds.
+    ///
+    /// A failed delete keeps the first-seen dates, so a later pass retries.
+    private func performPOP3Retention(identifiers: [Int: String]) async -> Set<String> {
+        await localStore.recordSeen(Array(identifiers.values))
+        let expiredIndexes: [Int] = POP3Retention.expiredIndexes(
+            seen: await localStore.seenDates(),
+            policy: deletePolicy,
+            identifiers: identifiers,
+            now: .now
+        )
+        guard !expiredIndexes.isEmpty else {
+            return []
+        }
+        let expiredUIDLs: Set<String> = Set(expiredIndexes.compactMap { identifiers[$0] })
+        do {
+            let client: POP3Client = try await pop3Client
+            try await POP3DeleteSequence.run(client, indexes: expiredIndexes)
+            await localStore.removeSeen(expiredUIDLs)
+            return expiredUIDLs
+        } catch {
+            // The messages stay on the server; their first-seen dates are kept so the next attempt retries.
+            return []
         }
     }
 
@@ -885,6 +910,7 @@ extension Account {
             try await POP3DeleteSequence.run(client, index: index)
             try await localStore.setRead(false, uid: email.id)
             try await localStore.setFlagged(false, uid: email.id)
+            await removeStoredPOP3Message(email)
         }
     }
 
@@ -1009,7 +1035,48 @@ extension Account {
             if flags.contains(.flagged) {
                 try await localStore.setFlagged(add, uid: email.id)
             }
+            await updateStoredPOP3Flags(email, flags: flags, add: add)
         }
+    }
+
+    /// The synced store row a POP3 message maps to, when there is one.
+    ///
+    /// Lists served from the store carry the local UID; lists served from the server carry the UIDL only, so the
+    /// UIDL mapping translates those.
+    private func storedPOP3UID(for email: Email) async -> UID? {
+        guard let store: MailStore = try? mailStore else {
+            return nil
+        }
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        if let uid: UID = email.uid {
+            return uid
+        }
+        return (try? await store.pop3Mapping(in: inbox))?[email.id]
+    }
+
+    /// Mirror a POP3 flag change into the synced store, so the list shown from it reflects the change.
+    private func updateStoredPOP3Flags(_ email: Email, flags: [Flag], add: Bool) async {
+        guard let store: MailStore = try? mailStore, let uid: UID = await storedPOP3UID(for: email),
+            var stored: Set<Flag> = try? await store.flags(in: Mailbox("INBOX", role: .inbox), uid: uid)
+        else {
+            return
+        }
+        if add {
+            stored.formUnion(flags)
+        } else {
+            stored.subtract(flags)
+        }
+        try? await store.setFlags(stored, in: Mailbox("INBOX", role: .inbox), uid: uid)
+    }
+
+    /// Remove the synced store row of a deleted POP3 message, so it leaves the list without waiting for a sync.
+    private func removeStoredPOP3Message(_ email: Email) async {
+        guard let store: MailStore = try? mailStore, let uid: UID = await storedPOP3UID(for: email) else {
+            return
+        }
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try? await store.deleteMessages(in: inbox, uids: [uid])
+        try? await store.reclaimUnreferencedContent()
     }
 }
 

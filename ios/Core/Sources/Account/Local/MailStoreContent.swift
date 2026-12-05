@@ -102,8 +102,37 @@ extension MailStore {
         }
         switch state {
         case .complete:
-            let uid: String = email.uid.map { String($0.rawValue) } ?? ContentKey.forEmail(email)
-            return Email(rawMessage: data, uid: uid, mailboxName: email.mailboxName ?? "INBOX")
+            guard
+                let parsed: Email = Email(
+                    rawMessage: data,
+                    uid: email.id,
+                    mailboxName: email.mailboxName ?? "INBOX"
+                )
+            else {
+                return nil
+            }
+            return Email(
+                from: parsed.from,
+                sender: parsed.sender,
+                replyTo: parsed.replyTo,
+                to: parsed.to,
+                bcc: parsed.bcc,
+                cc: parsed.cc,
+                received: parsed.received,
+                sent: parsed.sent,
+                messageID: parsed.messageID,
+                threadID: parsed.threadID,
+                inReplyTo: parsed.inReplyTo,
+                subject: parsed.subject,
+                body: parsed.body,
+                flags: parsed.flags.union(email.flags),
+                labels: parsed.labels,
+                blobID: parsed.blobID,
+                uid: email.uid,
+                mailboxName: email.mailboxName,
+                uidValidity: email.uidValidity,
+                id: email.id
+            )
         case .body:
             let body: StoredContentBody = try JSONDecoder().decode(StoredContentBody.self, from: data)
             var result: Email = email

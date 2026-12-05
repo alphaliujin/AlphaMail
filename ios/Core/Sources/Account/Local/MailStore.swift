@@ -240,23 +240,44 @@ public actor MailStore {
     /// The messages in a mailbox, newest first.
     ///
     /// Only headers are restored: `body` is `nil`, labels and the blob id are empty, and only the standard
-    /// seen, flagged, answered, deleted and draft flags are kept.
+    /// seen, flagged, answered, deleted and draft flags are kept. A POP3 message's row restores the UIDL as its id, so
+    /// actions taken on the list reach the same message on the server.
     public func messages(in mailbox: Mailbox) throws -> [Email] {
+        try preparePOP3Mapping()
         let uidValidity: UIDValidity? = try self.mailbox(named: mailbox.name)?.uidValidity
         let rows: [[SQLiteValue]] = try database.query(
             """
-            SELECT \(Self.messageColumns)
-            FROM messages
-            WHERE account_id = ? AND mailbox = ?
-            ORDER BY received DESC, uid DESC
+            SELECT m.uid, m.message_id, m.thread_id, m.in_reply_to, m.addresses, m.subject, m.sent, m.received,
+                m.flags, pm.uidl
+            FROM messages AS m
+            LEFT JOIN pop3_messages AS pm
+              ON pm.account_id = m.account_id AND pm.mailbox = m.mailbox AND pm.uid = m.uid
+            WHERE m.account_id = ? AND m.mailbox = ?
+            ORDER BY m.received DESC, m.uid DESC
             """,
             [.text(accountID), .text(mailbox.name)]
         )
-        return rows.map { email(from: $0, in: mailbox, uidValidity: uidValidity) }
+        return rows.map {
+            email(from: Array($0.prefix(9)), in: mailbox, uidValidity: uidValidity, id: $0[9].text)
+        }
+    }
+
+    /// The flags stored for one message, or `nil` when the mailbox has no such row.
+    public func flags(in mailbox: Mailbox, uid: UID) throws -> Set<Flag>? {
+        let rows: [[SQLiteValue]] = try database.query(
+            "SELECT flags FROM messages WHERE account_id = ? AND mailbox = ? AND uid = ?",
+            [.text(accountID), .text(mailbox.name), .integer(Int64(uid.rawValue))]
+        )
+        guard let mask: Int64 = rows.first?.first?.integer else {
+            return nil
+        }
+        return Self.flags(from: mask)
     }
 
     /// Restore an email from a `messages` row selected as ``messageColumns``.
-    func email(from row: [SQLiteValue], in mailbox: Mailbox, uidValidity: UIDValidity?) -> Email {
+    ///
+    /// - Parameter id: The email's id. POP3 rows pass their UIDL; others default to the mailbox-qualified UID.
+    func email(from row: [SQLiteValue], in mailbox: Mailbox, uidValidity: UIDValidity?, id: String? = nil) -> Email {
         let uid: UID = UID(rawValue: UInt32(truncatingIfNeeded: row[0].integer ?? 0))
         let addresses: StoredAddresses =
             row[4].blob.flatMap { try? JSONDecoder().decode(StoredAddresses.self, from: $0) } ?? StoredAddresses()
@@ -277,7 +298,7 @@ public actor MailStore {
             uid: uid,
             mailboxName: mailbox.name,
             uidValidity: uidValidity,
-            id: "\(mailbox.name):\(uid.rawValue)"
+            id: id ?? "\(mailbox.name):\(uid.rawValue)"
         )
     }
 

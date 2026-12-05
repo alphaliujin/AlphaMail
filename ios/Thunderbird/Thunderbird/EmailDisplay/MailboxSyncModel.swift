@@ -25,6 +25,8 @@ final class MailboxSyncModel {
     private(set) var emails: [Email] = []
     private(set) var progress: (synced: Int, total: Int)?
     private(set) var syncError: Error?
+    /// Whether the list shows the legacy mailbox cache because the store has nothing for this mailbox yet.
+    private(set) var isShowingCachedMail: Bool = false
 
     typealias StoreProvider = (Account) throws -> MailStore
     typealias NotifyHandler = @MainActor (_ emails: [Email], _ account: Account, _ mailbox: Mailbox) -> Void
@@ -33,6 +35,11 @@ final class MailboxSyncModel {
     private struct Current {
         let account: Account
         let mailbox: Mailbox
+    }
+
+    private struct PendingSync {
+        let id: UUID
+        let task: Task<MailSync, Error>
     }
 
     private struct Waiter {
@@ -51,6 +58,7 @@ final class MailboxSyncModel {
 
     private var current: Current?
     private var syncs: [UUID: MailSync] = [:]
+    private var pending: [UUID: PendingSync] = [:]
     private var consumers: [UUID: Task<Void, Never>] = [:]
     private var completions: [UUID: Int] = [:]
     private var waiters: [UUID: [Waiter]] = [:]
@@ -77,9 +85,10 @@ final class MailboxSyncModel {
         current = Current(account: account, mailbox: mailbox)
         syncError = nil
         progress = nil
+        isShowingCachedMail = false
         lastProgressUpdate = nil
 
-        guard account.emailProtocol != .jmap else {
+        guard Self.usesLocalStore(account: account, mailbox: mailbox) else {
             await loadFromNetwork(mailbox: mailbox, account: account)
             return
         }
@@ -87,7 +96,15 @@ final class MailboxSyncModel {
         let store: MailStore
         do {
             store = try storeProvider(account)
-            emails = try await store.messages(in: mailbox)
+            let stored: [Email] = try await store.messages(in: mailbox)
+            emails = stored
+            if stored.isEmpty {
+                let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
+                if !cached.isEmpty {
+                    emails = cached
+                    isShowingCachedMail = true
+                }
+            }
         } catch {
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             await loadFromNetwork(mailbox: mailbox, account: account)
@@ -105,6 +122,8 @@ final class MailboxSyncModel {
             case .imap:
                 await sync.sync(mailboxes: [mailbox])
             case .pop3:
+                _ = try? await account.performPOP3Retention()
+                guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
                 try await sync.syncPOP3()
             case .jmap:
                 return
@@ -118,8 +137,24 @@ final class MailboxSyncModel {
             return
         }
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
-        if let reloaded: [Email] = try? await store.messages(in: mailbox) {
+        if let reloaded: [Email] = try? await store.messages(in: mailbox), !reloaded.isEmpty || syncError == nil {
             emails = reloaded
+            isShowingCachedMail = false
+        }
+    }
+
+    /// Whether the mailbox's list comes from the sync store.
+    ///
+    /// IMAP mailboxes are synced. POP3 only syncs its INBOX; its local Sent and Drafts folders live in
+    /// `LocalMailStore` and must be served by the account's own list path. JMAP has no sync at all.
+    private static func usesLocalStore(account: Account, mailbox: Mailbox) -> Bool {
+        switch account.emailProtocol {
+        case .imap:
+            return true
+        case .jmap:
+            return false
+        case .pop3:
+            return mailbox.role == .inbox || mailbox.name == "INBOX"
         }
     }
 
@@ -145,25 +180,58 @@ final class MailboxSyncModel {
     }
 
     /// This account's sync engine, made on first use and kept so later loads reuse its dedicated connection.
+    ///
+    /// Creation is memoized before it is awaited: a second load that arrives while the connection is being made joins
+    /// the same `Task` instead of opening a second connection.
     private func sync(for account: Account, store: MailStore) async throws -> MailSync {
         if brokenAccounts.remove(account.id) != nil {
-            discardSync(for: account.id)
+            await discardSync(for: account.id)
         }
         if let sync: MailSync = syncs[account.id] {
             return sync
         }
-        let sync: MailSync = try await syncFactory(account, store)
-        let events: AsyncStream<SyncEvent> = await sync.events()
-        syncs[account.id] = sync
-        consumers[account.id] = Task { @MainActor [weak self] in
-            await self?.consume(events, accountID: account.id)
+        let pendingSync: PendingSync
+        if let existing: PendingSync = pending[account.id] {
+            pendingSync = existing
+        } else {
+            let id: UUID = UUID()
+            let factory: SyncFactory = self.syncFactory
+            let task: Task<MailSync, Error> = Task { @MainActor in
+                try await factory(account, store)
+            }
+            pendingSync = PendingSync(id: id, task: task)
+            pending[account.id] = pendingSync
         }
-        return sync
+        do {
+            let sync: MailSync = try await pendingSync.task.value
+            clearPending(accountID: account.id, id: pendingSync.id)
+            if let existing: MailSync = syncs[account.id] {
+                return existing
+            }
+            let events: AsyncStream<SyncEvent> = await sync.events()
+            syncs[account.id] = sync
+            consumers[account.id] = Task { @MainActor [weak self] in
+                await self?.consume(events, accountID: account.id)
+            }
+            return sync
+        } catch {
+            clearPending(accountID: account.id, id: pendingSync.id)
+            throw error
+        }
     }
 
-    private func discardSync(for accountID: UUID) {
+    private func clearPending(accountID: UUID, id: UUID) {
+        if pending[accountID]?.id == id {
+            pending[accountID] = nil
+        }
+    }
+
+    private func discardSync(for accountID: UUID) async {
         consumers.removeValue(forKey: accountID)?.cancel()
-        syncs.removeValue(forKey: accountID)
+        pending.removeValue(forKey: accountID)?.task.cancel()
+        if let sync: MailSync = syncs.removeValue(forKey: accountID) {
+            await sync.close()
+        }
         for waiter in waiters.removeValue(forKey: accountID) ?? [] {
             waiter.continuation.resume()
         }
@@ -210,8 +278,9 @@ final class MailboxSyncModel {
         {
             notify(inbox, current.account, current.mailbox)
         }
-        if let reloaded: [Email] = try? await store.messages(in: current.mailbox) {
+        if let reloaded: [Email] = try? await store.messages(in: current.mailbox), error == nil || !reloaded.isEmpty {
             emails = reloaded
+            isShowingCachedMail = false
         }
     }
 

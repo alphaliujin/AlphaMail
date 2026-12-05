@@ -14,6 +14,13 @@ public protocol SyncPOP3Client: Sendable {
     func list() async throws -> [(index: Int, size: Int)]
     func uidl() async throws -> [Int: String]
     func retrieve(_ index: Int) async throws -> String
+    /// Close the client's connection, when it owns one.
+    func disconnect()
+}
+
+extension SyncPOP3Client {
+    /// A client without its own connection has nothing to close.
+    public func disconnect() {}
 }
 
 /// Adapts ``POP3Client`` to ``SyncPOP3Client``.
@@ -37,6 +44,10 @@ public final class POP3ClientAdapter: SyncPOP3Client, @unchecked Sendable {
 
     public func retrieve(_ index: Int) async throws -> String {
         try await client.retrieve(index)
+    }
+
+    public func disconnect() {
+        client.disconnect()
     }
 }
 
@@ -138,7 +149,7 @@ extension MailStore {
         )
     }
 
-    private func preparePOP3Mapping() throws {
+    func preparePOP3Mapping() throws {
         try database.execute(Self.pop3MappingSchema)
     }
 }
