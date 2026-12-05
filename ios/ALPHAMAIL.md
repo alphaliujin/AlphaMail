@@ -105,11 +105,11 @@ xcodebuild build \
 ## M9 changes (full offline sync)
 
 - Per-account local store (`MailStore`): SQLite (system `libsqlite3`, no new dependencies) with mailbox metadata, messages, content states and an FTS5 trigram full-text index, plus content files (`Mail/<sha256>.eml` for complete raw messages, `.json` for body-only). Content is deduplicated by normalized Message-ID; storage is capped at 2 GB with LRU eviction of content files
-- Full offline sync (`MailSync`, one actor per account on a dedicated IMAP connection): mailbox metadata with UID diff planning, CONDSTORE/CHANGEDSINCE flag sync with fallbacks, backfill of all history — complete messages within 30 days, text-only bodies (no attachments) for older mail — plus POP3 sync keyed by UIDL
-- Local-first reads: the list loads from the store before syncing; opening a cached message returns the local copy; body-only cached mail renders its body offline with an "attachment needs a network connection" row
-- Local search: synced mailboxes search the local FTS index (works offline, Chinese included); unsynced mailboxes keep the server search
-- New mail notifications now run from sync completion (the first sync stays silent); the list shows sync progress, offline and retry banners
-- Settings: per-account offline storage usage and "Clear Offline Data"; deleting an account removes its whole local directory, pooled clients and sync engine
+- Full offline sync (`MailSync`, one actor per account on a dedicated IMAP connection): every list load, pull-to-refresh, foreground return and the 30-minute foreground timer syncs the default mailbox set — all selectable LIST mailboxes except Trash, Junk and `\Noselect` hierarchy nodes (e.g. Gmail's `[Gmail]`), All Mail included, plus the mailbox being viewed when it is outside that set. The engine does mailbox metadata with UID diff planning, CONDSTORE/CHANGEDSINCE flag sync with fallbacks, backfill of all history — complete messages within 30 days, text-only bodies (no attachments) for older mail — plus POP3 sync keyed by UIDL that preserves locally stored read/star flags on re-download and isolates per-message download failures
+- Local-first reads: the list loads from the store before syncing; opening a cached message returns the local copy; body-only cached mail renders its body offline with an "attachment needs a network connection" row, and opening it upgrades the cache to the complete message on demand (attachments download, the reader re-renders; tapping the row retries)
+- Local search: synced mailboxes search the local FTS index (works offline, Chinese included), POP3 inboxes included with UIDL identity on results; unsynced mailboxes keep the server search
+- New mail notifications now run from sync completion (the first sync stays silent; non-inbox mailboxes never notify); the list shows sync progress, offline and retry banners
+- Settings: per-account offline storage usage, a sync-range explanation (all history offline; attachments from the last 30 days download automatically, older ones on demand) and "Clear Offline Data"; deleting an account removes its whole local directory, pooled clients and sync engine
 - Details and verification: `AlphaMail-iPhone-M9记录.md`
 
 ## TestFlight
