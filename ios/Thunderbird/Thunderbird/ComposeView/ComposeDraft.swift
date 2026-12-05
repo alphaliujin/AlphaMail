@@ -36,6 +36,9 @@ final class ComposeDraft {
         bcc = email.bccStringArray
         body = email.body?.text ?? email.body?.html(.stripped) ?? ""
         bodyHTML = email.body?.html(.none)
+        if bodyHTML == nil, !body.isEmpty {
+            bodyHTML = "<p>\(Self.htmlEscaped(body))</p>"
+        }
         attachments = (email.body?.attachments ?? []).compactMap { attachment in
             guard case .attachment = attachment.contentDisposition else { return nil }
             return ComposeAttachment(

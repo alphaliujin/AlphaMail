@@ -190,6 +190,20 @@ struct ComposeDraftTests {
         #expect(draft.body == "正文")
     }
 
+    @Test func initFromPlainEmail_escapesHTML() {
+        let email: Email = Email(
+            to: [EmailAddress("you@example.com")],
+            subject: "Subject",
+            body: EmailBody(text: "1 < 2 & 3 > 2"),
+            id: "email-1"
+        )
+
+        let draft: ComposeDraft = ComposeDraft(email)
+
+        #expect(draft.bodyHTML == "<p>1 &lt; 2 &amp; 3 &gt; 2</p>")
+        #expect(draft.body == "1 < 2 & 3 > 2")
+    }
+
     @Test func outgoingEmail_keepsPlainBody_whenHTMLIsNotSet() throws {
         let draft: ComposeDraft = ComposeDraft()
         draft.to = ["you@example.com"]

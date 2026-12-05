@@ -10,6 +10,7 @@ struct AccountPreferencesView: View {
     @Environment(AccountManager.self) private var accountManager
     @State private var account: Account
     @State private var name: String
+    @State private var signature: String
     @State private var retention: MailRetention
     @State private var retentionDays: Int
     @State private var saveIncomingPassword: Bool
@@ -17,6 +18,7 @@ struct AccountPreferencesView: View {
     init(_ account: Account) {
         _account = State(initialValue: account)
         _name = State(initialValue: account.name)
+        _signature = State(initialValue: account.signature ?? "")
         _saveIncomingPassword = State(initialValue: account.incomingPasswordIsSaved)
         if case .after(let days) = account.deletePolicy {
             _retention = State(initialValue: .days)
@@ -30,6 +32,7 @@ struct AccountPreferencesView: View {
     private func save() {
         var updated: Account = account
         updated.name = name
+        updated.signature = signature.isEmpty ? nil : signature
         if account.emailProtocol == .pop3 {
             updated.deletePolicy = retention == .forever ? .never : .after(days: retentionDays)
             updated.setIncomingPasswordPersistence(saved: saveIncomingPassword)
@@ -44,6 +47,11 @@ struct AccountPreferencesView: View {
             Section {
                 TextField("", text: $name)
                     .formInput("account_server_settings_name_label")
+                    .autoFormattingDisabled()
+            }
+            Section("account_signature_label") {
+                TextEditor(text: $signature)
+                    .frame(minHeight: 100)
                     .autoFormattingDisabled()
             }
             if account.emailProtocol == .pop3 {

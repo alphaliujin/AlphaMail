@@ -26,6 +26,7 @@ final class RichTextController {
 /// An HTML-backed text editor for message bodies.
 struct RichTextEditor: UIViewRepresentable {
     @Binding var html: String
+    @Binding var plainText: String
     let controller: RichTextController
 
     func makeUIView(context: Context) -> UITextView {
@@ -36,7 +37,7 @@ struct RichTextEditor: UIViewRepresentable {
         textView.allowsEditingTextAttributes = true
         textView.font = .preferredFont(forTextStyle: .body)
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
-        textView.attributedText = RichTextHTML.attributedString(fromHTML: html) ?? NSAttributedString(string: html)
+        textView.attributedText = RichTextHTML.attributedString(fromHTML: html) ?? NSAttributedString(string: plainText)
         context.coordinator.lastHTML = html
         controller.textView = textView
         return textView
@@ -71,6 +72,7 @@ struct RichTextEditor: UIViewRepresentable {
             let html: String = RichTextHTML.html(from: textView.attributedText)
             lastHTML = html
             parent.html = html
+            parent.plainText = textView.attributedText.string
         }
     }
 }

@@ -183,6 +183,10 @@
 "provider_retention_forever" = "Forever";
 "provider_retention_days" = "For Days";
 "save_incoming_password_label" = "Save Incoming Password";
+"account_signature_label" = "Signature";
+"bold_button" = "Bold";
+"italic_button" = "Italic";
+"underline_button" = "Underline";
 "provider_setup_failed_title" = "Couldn't add the account";
 "provider_setup_failed" = "Couldn't connect to the mail server. Check the network.";
 "provider_setup_failed_auth" = "Couldn't sign in to the incoming server. Check the incoming password.";

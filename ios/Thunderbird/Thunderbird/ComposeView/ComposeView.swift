@@ -21,6 +21,7 @@ struct ComposeView: View {
     @Environment(AccountManager.self) private var accountManager
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ComposeDraft
+    @State private var richText: RichTextController = RichTextController()
     @State private var isSending: Bool = false
     @State private var isSavingDraft: Bool = false
     @State private var didSend: Bool = false
@@ -44,6 +45,19 @@ struct ComposeView: View {
     private var hasContent: Bool {
         !draft.to.isEmpty || !draft.cc.isEmpty || !draft.bcc.isEmpty || !draft.subject.isEmpty || !draft.body.isEmpty
             || !draft.attachments.isEmpty
+    }
+
+    /// The HTML the rich text editor edits, which stays empty until the view appears.
+    private var bodyHTML: Binding<String> {
+        Binding(
+            get: { draft.bodyHTML ?? "" },
+            set: { draft.bodyHTML = $0 }
+        )
+    }
+
+    /// Show the selected account's signature below the editor.
+    private func updateSignature() {
+        draft.signature = selectedAccount?.signature ?? ""
     }
 
     /// Build the message and send it through the account's SMTP server.
@@ -122,8 +136,39 @@ struct ComposeView: View {
                 TextField("subject_header", text: $draft.subject)
             }
             Section {
-                TextEditor(text: $draft.body)
-                    .frame(minHeight: 220)
+                VStack(spacing: 0) {
+                    HStack(spacing: 20) {
+                        Button {
+                            richText.toggleBold()
+                        } label: {
+                            Image(systemName: "bold")
+                        }
+                        .accessibilityLabel(Text("bold_button"))
+                        Button {
+                            richText.toggleItalic()
+                        } label: {
+                            Image(systemName: "italic")
+                        }
+                        .accessibilityLabel(Text("italic_button"))
+                        Button {
+                            richText.toggleUnderline()
+                        } label: {
+                            Image(systemName: "underline")
+                        }
+                        .accessibilityLabel(Text("underline_button"))
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                    Divider()
+                    RichTextEditor(html: bodyHTML, plainText: $draft.body, controller: richText)
+                        .frame(minHeight: 220)
+                }
+                if !draft.signature.isEmpty {
+                    Divider()
+                    Text(verbatim: "--\n\(draft.signature)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section {
                 ForEach(draft.attachments) { attachment in
@@ -201,6 +246,13 @@ struct ComposeView: View {
             if draft.accountID == nil {
                 draft.accountID = accountManager.allAccounts.first?.id
             }
+            if draft.bodyHTML == nil {
+                draft.bodyHTML = draft.body.isEmpty ? "<p></p>" : "<p>\(ComposeDraft.htmlEscaped(draft.body))</p>"
+            }
+            updateSignature()
+        }
+        .onChange(of: draft.accountID) {
+            updateSignature()
         }
         .fileImporter(
             isPresented: $showFileImporter,
