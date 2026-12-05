@@ -71,6 +71,46 @@ struct MailboxSyncModelTests {
         #expect(try await store.localUIDs(in: inbox) == [UID(1)])
     }
 
+    @Test func model_discardsSync_whenAccountDeleted() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account(name: "Deletion \(UUID().uuidString)")
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        Account.setMailboxCache(
+            MailboxCache(accountID: account.id, directory: directory.appending(path: "Cache")),
+            for: account.id
+        )
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1)], gate: Gate())
+        let storeCalls: Mutex<Int> = Mutex(0)
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in
+                storeCalls.withLock { $0 += 1 }
+                return store
+            },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) }
+        )
+
+        let load: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        await Self.waitUntil { client.selectCount == 1 }
+        #expect(storeCalls.withLock { $0 } == 1)
+
+        AccountManager().delete(account)
+        await Self.waitUntil { client.isDisconnected }
+        await client.gate?.open()
+        await load.value
+
+        #expect(client.isDisconnected)
+        #expect(storeCalls.withLock { $0 } == 1)
+        #expect(model.emails.isEmpty)
+        #expect(model.progress == nil)
+        #expect(model.syncError == nil)
+
+        await model.load(mailbox: inbox, account: account)
+        #expect(storeCalls.withLock { $0 } == 1)
+    }
+
     @Test func model_emptyStore_showsMailboxCacheUntilSynced() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -281,6 +321,8 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
             uidNext: nil,
             highestModSeq: nil
         )
+        var selectCount: Int = 0
+        var isDisconnected: Bool = false
     }
 
     private let state: Mutex<State>
@@ -296,7 +338,16 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
         set { state.withLock { $0.uids = newValue } }
     }
 
+    var selectCount: Int {
+        state.withLock { $0.selectCount }
+    }
+
+    var isDisconnected: Bool {
+        state.withLock { $0.isDisconnected }
+    }
+
     func select(mailbox: String) async throws -> MailboxSyncStatus {
+        state.withLock { $0.selectCount += 1 }
         await gate?.wait()
         return state.withLock { state in
             state.selectedMailbox = mailbox
@@ -339,5 +390,9 @@ private final class TestSyncClient: SyncIMAPClient, @unchecked Sendable {
 
     func fetchBodyStructure(uid: UID) async throws -> BodyStructure? {
         nil
+    }
+
+    func disconnect() {
+        state.withLock { $0.isDisconnected = true }
     }
 }

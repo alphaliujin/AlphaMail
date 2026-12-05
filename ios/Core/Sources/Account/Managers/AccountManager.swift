@@ -5,6 +5,15 @@
 import Foundation
 import AuthenticationServices
 
+/// Notifications posted when an account is deleted.
+public enum AccountManagerNotification {
+    /// Posted after an account's local data is deleted. Its user info holds the deleted account's id.
+    public static let didDeleteAccount: Notification.Name = Notification.Name("AccountManager.didDeleteAccount")
+
+    /// The user info key for the deleted account's id in ``didDeleteAccount``.
+    public static let accountIDKey: String = "accountID"
+}
+
 /// Manages all user accounts and their persistent storage.
 ///
 /// `AccountManager` provides a globally observable interface for adding, updating, deleting, and renewing user accounts, as well as handling their persistent storage and authorization state.
@@ -83,6 +92,11 @@ public final class AccountManager {
             if FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) {
                 try FileManager.default.removeItem(at: directory)
             }
+            NotificationCenter.default.post(
+                name: AccountManagerNotification.didDeleteAccount,
+                object: nil,
+                userInfo: [AccountManagerNotification.accountIDKey: account.id]
+            )
             let updatedAccounts = allAccounts.filter { $0.id != account.id }
             try FileManager.default.write(updatedAccounts, to: .accounts)
             allAccounts = updatedAccounts

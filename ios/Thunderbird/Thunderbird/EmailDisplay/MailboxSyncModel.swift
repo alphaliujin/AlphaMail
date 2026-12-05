@@ -63,7 +63,9 @@ final class MailboxSyncModel {
     private var completions: [UUID: Int] = [:]
     private var waiters: [UUID: [Waiter]] = [:]
     private var brokenAccounts: Set<UUID> = []
+    private var deletedAccounts: Set<UUID> = []
     private var lastProgressUpdate: ContinuousClock.Instant?
+    nonisolated(unsafe) private var deletionObserver: NSObjectProtocol?
 
     init(
         store: @escaping StoreProvider = { try $0.mailStore },
@@ -75,6 +77,25 @@ final class MailboxSyncModel {
         self.storeProvider = store
         self.notify = notify
         self.syncFactory = syncFactory
+        self.deletionObserver = NotificationCenter.default.addObserver(
+            forName: AccountManagerNotification.didDeleteAccount,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let accountID: UUID = notification.userInfo?[AccountManagerNotification.accountIDKey] as? UUID
+            else {
+                return
+            }
+            MainActor.assumeIsolated {
+                self?.discardDeletedAccount(accountID)
+            }
+        }
+    }
+
+    deinit {
+        if let deletionObserver {
+            NotificationCenter.default.removeObserver(deletionObserver)
+        }
     }
 
     /// Show the mailbox's cached list, then sync it, then reload the list the sync produced.
@@ -82,6 +103,16 @@ final class MailboxSyncModel {
     /// A local store failure falls back to the network list path. A sync failure keeps the cached list visible and
     /// exposes the error so the UI can offer a retry.
     func load(mailbox: Mailbox, account: Account) async {
+        guard !deletedAccounts.contains(account.id) else {
+            if current?.account.id == account.id {
+                current = nil
+                emails = []
+                progress = nil
+                syncError = nil
+                isShowingCachedMail = false
+            }
+            return
+        }
         current = Current(account: account, mailbox: mailbox)
         syncError = nil
         progress = nil
@@ -184,6 +215,9 @@ final class MailboxSyncModel {
     /// Creation is memoized before it is awaited: a second load that arrives while the connection is being made joins
     /// the same `Task` instead of opening a second connection.
     private func sync(for account: Account, store: MailStore) async throws -> MailSync {
+        guard !deletedAccounts.contains(account.id) else {
+            throw CancellationError()
+        }
         if brokenAccounts.remove(account.id) != nil {
             await discardSync(for: account.id)
         }
@@ -205,6 +239,10 @@ final class MailboxSyncModel {
         do {
             let sync: MailSync = try await pendingSync.task.value
             clearPending(accountID: account.id, id: pendingSync.id)
+            if deletedAccounts.contains(account.id) {
+                await sync.close()
+                throw CancellationError()
+            }
             if let existing: MailSync = syncs[account.id] {
                 return existing
             }
@@ -237,8 +275,23 @@ final class MailboxSyncModel {
         }
     }
 
+    /// Stop using a deleted account: close its sync and dedicated connection, forget its state, and ignore its events.
+    private func discardDeletedAccount(_ accountID: UUID) {
+        deletedAccounts.insert(accountID)
+        Task { @MainActor [weak self] in
+            await self?.discardSync(for: accountID)
+        }
+        guard current?.account.id == accountID else { return }
+        current = nil
+        emails = []
+        progress = nil
+        syncError = nil
+        isShowingCachedMail = false
+    }
+
     private func consume(_ events: AsyncStream<SyncEvent>, accountID: UUID) async {
         for await event in events {
+            guard !deletedAccounts.contains(accountID) else { continue }
             switch event {
             case .progress(let synced, let total):
                 guard current?.account.id == accountID else { continue }
@@ -270,7 +323,7 @@ final class MailboxSyncModel {
 
     /// Apply a finished run: clear or set the error, notify about new inbox mail, and show what the run stored.
     private func finish(accountID: UUID, error: Error?) async {
-        guard let current, current.account.id == accountID else { return }
+        guard let current, current.account.id == accountID, !deletedAccounts.contains(accountID) else { return }
         syncError = error
         guard let store: MailStore = try? storeProvider(current.account) else { return }
         if error == nil, current.mailbox.role == .inbox,
@@ -305,7 +358,7 @@ final class MailboxSyncModel {
         let id: UUID = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                if completions[accountID, default: 0] > generation {
+                if completions[accountID, default: 0] > generation || deletedAccounts.contains(accountID) {
                     continuation.resume()
                 } else {
                     waiters[accountID, default: []].append(
