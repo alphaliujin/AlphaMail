@@ -159,6 +159,8 @@
 "provider_nsfocus_internal_hint" = "请先连接公司网络或 VPN。";
 "provider_nsfocus_domain_label" = "邮箱域名";
 "provider_nsfocus_local_part_hint" = "请只填写 @ 前面的账号部分。";
+"provider_domain_label" = "邮箱域名";
+"provider_local_part_hint" = "请只填写 @ 前面的账号部分。";
 "provider_setup_failed_title" = "添加账户失败";
 "provider_setup_failed" = "无法连接邮件服务器，请检查网络。";
 "provider_setup_failed_auth" = "无法登录收件服务器，请检查收件密码。";

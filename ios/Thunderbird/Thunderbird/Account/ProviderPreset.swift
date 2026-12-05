@@ -5,6 +5,15 @@
 import Account
 import Foundation
 
+/// One mail domain offered by a provider, with the server hosts that serve it.
+struct ProviderDomain: Identifiable, Hashable, Sendable {
+    let domain: String
+    let incomingHost: String
+    let outgoingHost: String
+
+    var id: String { domain }
+}
+
 /// Built-in provider presets offered by the AlphaMail account hub.
 enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
     case nsfocus
@@ -19,6 +28,33 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
     case aliyun
 
     var id: String { rawValue }
+
+    /// The mail domains the provider offers, or `nil` when it has a single domain and the address is entered in full.
+    var domains: [ProviderDomain]? {
+        switch self {
+        case .nsfocus:
+            [
+                ProviderDomain(domain: "@nsfocus.com", incomingHost: "mail.nsfocus.com", outgoingHost: "mail.nsfocus.com"),
+                ProviderDomain(domain: "@intra.nsfocus.com", incomingHost: "mail.nsfocus.com", outgoingHost: "mail.nsfocus.com")
+            ]
+        case .qq:
+            ["@qq.com", "@foxmail.com", "@vip.qq.com"].map {
+                ProviderDomain(domain: $0, incomingHost: "imap.qq.com", outgoingHost: "smtp.qq.com")
+            }
+        case .icloud:
+            ["@icloud.com", "@me.com"].map {
+                ProviderDomain(domain: $0, incomingHost: "imap.mail.me.com", outgoingHost: "smtp.mail.me.com")
+            }
+        case .netease:
+            [
+                ProviderDomain(domain: "@163.com", incomingHost: "imap.163.com", outgoingHost: "smtp.163.com"),
+                ProviderDomain(domain: "@126.com", incomingHost: "imap.126.com", outgoingHost: "smtp.126.com"),
+                ProviderDomain(domain: "@yeah.net", incomingHost: "imap.yeah.net", outgoingHost: "smtp.yeah.net")
+            ]
+        case .chinaMobile, .chinaTelecom, .chinaUnicom, .sina, .sohu, .aliyun:
+            nil
+        }
+    }
 
     /// Whether the provider can be added.
     var isAvailable: Bool { true }
@@ -105,9 +141,10 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         var account: Account = Account(address)
         account.identities = [EmailAddress(email, label: label)]
         account.name = address.value
+        let hosts: ProviderDomain? = domains?.first { address.value.lowercased().hasSuffix($0.domain) }
         account.servers = [
-            incoming.server(.imap, for: address),
-            outgoing.server(.smtp, for: address)
+            incoming.server(.imap, for: address, hosts: hosts),
+            outgoing.server(.smtp, for: address, hosts: hosts)
         ]
         account.authorization = .basic(user: address.value, password: outgoingPassword)
         account.incomingAuthorization = .basic(user: address.value, password: outgoingPassword)
@@ -201,12 +238,17 @@ private struct ServerPreset {
     let security: Server.ConnectionSecurity
     let username: Username
 
-    func server(_ serverProtocol: ServerProtocol, for address: EmailAddress) -> Server {
+    func server(_ serverProtocol: ServerProtocol, for address: EmailAddress, hosts: ProviderDomain?) -> Server {
         let user: String
         switch username {
         case .address: user = address.value
         case .localPart: user = address.local ?? address.value
         }
+        let hostname: String =
+            switch serverProtocol {
+            case .imap, .pop3: hosts?.incomingHost ?? self.hostname
+            case .smtp, .jmap: hosts?.outgoingHost ?? self.hostname
+            }
         return Server(
             serverProtocol,
             connectionSecurity: security,

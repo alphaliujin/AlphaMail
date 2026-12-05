@@ -22,12 +22,15 @@ struct ProviderSetupView: View {
     init(_ provider: ProviderPreset, isPresented: Binding<Bool> = .constant(false)) {
         self.provider = provider
         _isPresented = isPresented
+        _selectedDomain = State(initialValue: provider.domains?.first?.domain ?? "")
     }
 
     @Environment(AccountManager.self) private var accountManager
     @Binding private var isPresented: Bool
     private let provider: ProviderPreset
     @State private var email: String = ""
+    @State private var localPart: String = ""
+    @State private var selectedDomain: String
     @State private var nsfocusAccount: String = ""
     @State private var nsfocusDomain: NSFOCUSDomain = .external
     @State private var label: String = ""
@@ -38,8 +41,15 @@ struct ProviderSetupView: View {
 
     private var isNSFOCUS: Bool { provider == .nsfocus }
     private var isInternalNSFOCUS: Bool { isNSFOCUS && nsfocusDomain == .intra }
+    private var hasDomainPicker: Bool { provider.domains != nil }
     private var fullEmail: String {
-        isNSFOCUS ? nsfocusAccount + nsfocusDomain.rawValue : email
+        if isNSFOCUS {
+            return nsfocusAccount + nsfocusDomain.rawValue
+        }
+        if hasDomainPicker {
+            return localPart + selectedDomain
+        }
+        return email
     }
     private var isDisabled: Bool {
         guard !outgoingPassword.isEmpty, !isSaving else { return true }
@@ -108,6 +118,16 @@ struct ProviderSetupView: View {
         nsfocusAccount = String(value[..<at])
     }
 
+    /// Split a pasted full address into the local part and a domain the provider serves.
+    private func normalizeDomainAddress() {
+        let value: String = localPart.trimmingCharacters(in: .whitespaces)
+        guard let at: String.Index = value.firstIndex(of: "@") else { return }
+        let domain: String = String(value[at...]).lowercased()
+        guard provider.domains?.contains(where: { $0.domain == domain }) == true else { return }
+        selectedDomain = domain
+        localPart = String(value[..<at])
+    }
+
     // MARK: View
     var body: some View {
         Form {
@@ -131,6 +151,28 @@ struct ProviderSetupView: View {
                     .pickerStyle(.segmented)
                     if nsfocusAccount.contains("@") {
                         Text("provider_nsfocus_local_part_hint")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } else if hasDomainPicker {
+                    TextField("you", text: $localPart)
+                        .formInput("account_server_settings_email_value_label", isRequired: true)
+                        .autoFormattingDisabled()
+                        #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .submitLabel(.continue)
+                        #endif
+                        .onChange(of: localPart) {
+                            normalizeDomainAddress()
+                        }
+                    Picker("provider_domain_label", selection: $selectedDomain) {
+                        ForEach(provider.domains ?? []) { domain in
+                            Text(domain.domain).tag(domain.domain)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if localPart.contains("@") {
+                        Text("provider_local_part_hint")
                             .font(.caption)
                             .foregroundStyle(.red)
                     }

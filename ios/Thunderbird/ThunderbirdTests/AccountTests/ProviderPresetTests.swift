@@ -64,4 +64,39 @@ struct ProviderPresetTests {
         let outgoing: Server = try #require(account.outgoingServer)
         #expect(outgoing.connectionSecurity == .none)
     }
+
+    @Test func domains_qq_listsAllMailDomains() {
+        #expect(ProviderPreset.qq.domains?.map(\.domain) == ["@qq.com", "@foxmail.com", "@vip.qq.com"])
+        #expect(ProviderPreset.qq.domains?.allSatisfy { $0.incomingHost == "imap.qq.com" } == true)
+        #expect(ProviderPreset.qq.domains?.allSatisfy { $0.outgoingHost == "smtp.qq.com" } == true)
+    }
+
+    @Test func domains_netease_listsAllMailDomains() {
+        #expect(ProviderPreset.netease.domains?.map(\.domain) == ["@163.com", "@126.com", "@yeah.net"])
+        #expect(ProviderPreset.netease.domains?.first { $0.domain == "@126.com" }?.incomingHost == "imap.126.com")
+        #expect(ProviderPreset.netease.domains?.first { $0.domain == "@yeah.net" }?.outgoingHost == "smtp.yeah.net")
+    }
+
+    @Test func makeAccount_uses126Servers_for126Address() throws {
+        let account: Account = try #require(
+            ProviderPreset.netease.makeAccount(email: "user@126.com", label: "", outgoingPassword: "code")
+        )
+        #expect(account.incomingServer?.hostname == "imap.126.com")
+        #expect(account.outgoingServer?.hostname == "smtp.126.com")
+        #expect(account.incomingServer?.username == "user@126.com")
+    }
+
+    @Test func makeAccount_usesICloudServers_forMeAddress() throws {
+        let account: Account = try #require(
+            ProviderPreset.icloud.makeAccount(email: "user@me.com", label: "", outgoingPassword: "pw")
+        )
+        #expect(account.incomingServer?.hostname == "imap.mail.me.com")
+        #expect(account.incomingServer?.username == "user")
+        #expect(account.outgoingServer?.username == "user@me.com")
+    }
+
+    @Test func domains_areNil_forSingleDomainPresets() {
+        #expect(ProviderPreset.chinaMobile.domains == nil)
+        #expect(ProviderPreset.aliyun.domains == nil)
+    }
 }

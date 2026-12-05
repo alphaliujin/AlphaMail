@@ -176,6 +176,8 @@
 "provider_nsfocus_internal_hint" = "Connect to the company network or VPN first.";
 "provider_nsfocus_domain_label" = "Domain";
 "provider_nsfocus_local_part_hint" = "Enter only the part before @.";
+"provider_domain_label" = "Domain";
+"provider_local_part_hint" = "Enter only the part before @.";
 "provider_setup_failed_title" = "Couldn't add the account";
 "provider_setup_failed" = "Couldn't connect to the mail server. Check the network.";
 "provider_setup_failed_auth" = "Couldn't sign in to the incoming server. Check the incoming password.";
