@@ -174,6 +174,126 @@ struct POP3SyncTests {
         #expect(try await store.search("heal body", in: inbox).map(\.uid) == [UID(1)])
     }
 
+    @Test func pop3Sync_healPreservesLocallyStoredFlags() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-one"]
+        client.messages = [1: "Subject: Flagged\r\nMessage-ID: <flagged@example.com>\r\n\r\nflagged body"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+        try await sync.syncPOP3()
+        try await store.setFlags([.seen, .flagged], in: inbox, uid: UID(1))
+        try await store.clearAllContent()
+
+        try await sync.syncPOP3()
+
+        #expect(try await store.flags(in: inbox, uid: UID(1)) == [.seen, .flagged])
+        let healed: Email = try #require(try await store.messages(in: inbox).first)
+        #expect(healed.flags == [.seen, .flagged])
+        #expect(try await store.contentState(for: healed) == .complete)
+        #expect(try await store.search("flagged body", in: inbox).map(\.uid) == [UID(1)])
+    }
+
+    @Test func pop3Sync_failingMessage_doesNotStopLaterMessages() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-a", 2: "uidl-b", 3: "uidl-c"]
+        client.messages = [
+            1: "Message-ID: <a@example.com>\r\n\r\nbody a",
+            2: "Message-ID: <b@example.com>\r\n\r\nbody b",
+            3: "Message-ID: <c@example.com>\r\n\r\nbody c"
+        ]
+        client.retrieveErrors = [2]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+        let stream: AsyncStream<SyncEvent> = await sync.events()
+
+        do {
+            try await sync.syncPOP3()
+            Issue.record("Expected the sync to fail for the skipped message")
+            return
+        } catch let error as MailSyncError {
+            guard case .messagesNotDownloaded(let count) = error else {
+                Issue.record("Unexpected error: \(error)")
+                return
+            }
+            #expect(count == 1)
+        }
+
+        #expect(client.retrieveCalls == [1, 2, 3])
+        #expect(try await store.localUIDs(in: inbox) == [UID(1), UID(2)])
+        #expect(try await store.pop3Mapping(in: inbox) == ["uidl-a": UID(1), "uidl-c": UID(2)])
+        let messages: [Email] = try await store.messages(in: inbox)
+        for message in messages {
+            #expect(try await store.contentState(for: message) == .complete)
+        }
+        #expect(messages.count == 2)
+
+        var events: [SyncEvent] = []
+        for await event in stream {
+            events.append(event)
+            if case .failed = event {
+                break
+            }
+        }
+        guard case .failed = events.last else {
+            Issue.record("Unexpected events: \(events)")
+            return
+        }
+    }
+
+    @Test func pop3Sync_failingHeal_keepsMessageQueuedAndFlags() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-one"]
+        client.messages = [1: "Message-ID: <one@example.com>\r\n\r\nbody one"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+        try await sync.syncPOP3()
+        try await store.setFlags([.flagged], in: inbox, uid: UID(1))
+        try await store.clearAllContent()
+        client.retrieveErrors = [1]
+
+        await #expect(throws: MailSyncError.self) {
+            try await sync.syncPOP3()
+        }
+
+        #expect(try await store.flags(in: inbox, uid: UID(1)) == [.flagged])
+        let message: Email = try #require(try await store.messages(in: inbox).first)
+        #expect(try await store.contentState(for: message) == .metadata)
+
+        client.retrieveErrors = []
+        try await sync.syncPOP3()
+
+        #expect(try await store.flags(in: inbox, uid: UID(1)) == [.flagged])
+        #expect(try await store.contentState(for: message) == .complete)
+        #expect(client.retrieveCalls == [1, 1, 1])
+    }
+
+    @Test func pop3Sync_recordsMailboxRowAndSearchCarriesUIDL() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-first"]
+        client.messages = [1: "Subject: Searched\r\n\r\nsearchable body phrase"]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+
+        try await sync.syncPOP3()
+
+        #expect(try await store.mailbox(named: "INBOX") != nil)
+        let results: [Email] = try await store.search("searchable body phrase", in: inbox)
+        #expect(results.map(\.id) == ["uidl-first"])
+        #expect(results.map(\.uid) == [UID(1)])
+    }
+
     @Test func pop3Sync_deletesRemovedMessagesInChunks() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -259,6 +379,7 @@ private final class FakePOP3Client: SyncPOP3Client, @unchecked Sendable {
     var uidlMap: [Int: String] = [:]
     var messages: [Int: String] = [:]
     var uidlError: (any Error)?
+    var retrieveErrors: Set<Int> = []
     var uidlGate: POP3Gate?
     private(set) var uidlCalls: Int = 0
     private(set) var retrieveCalls: [Int] = []
@@ -280,6 +401,9 @@ private final class FakePOP3Client: SyncPOP3Client, @unchecked Sendable {
 
     func retrieve(_ index: Int) async throws -> String {
         retrieveCalls.append(index)
+        if retrieveErrors.contains(index) {
+            throw FakeError()
+        }
         guard let message: String = messages[index] else {
             throw FakeError()
         }

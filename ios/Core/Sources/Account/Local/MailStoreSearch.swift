@@ -43,6 +43,7 @@ extension MailStore {
             return []
         }
         try prepareSearchIndex()
+        try preparePOP3Mapping()
         let uidValidity: UIDValidity? = try self.mailbox(named: mailbox.name)?.uidValidity
         let matched: String
         let matchValues: [SQLiteValue]
@@ -54,19 +55,22 @@ extension MailStore {
             matched = "SELECT content_key FROM messages_fts WHERE messages_fts MATCH ?"
             matchValues = [.text("\"\(query.replacingOccurrences(of: "\"", with: "\"\""))\"")]
         }
-        // Materialized so the search index is scanned once instead of once per message row.
+        // Materialized so the search index is scanned once instead of once per message row. The UIDL join gives POP3
+        // rows their UIDL identity, so opening a result reaches the same message the list shows.
         let rows: [[SQLiteValue]] = try database.query(
             """
             WITH matched AS MATERIALIZED (\(matched))
-            SELECT \(Self.messageColumns)
+            SELECT \(Self.messageColumnsQualified), pm.uidl
             FROM matched JOIN messages AS m ON m.content_key = matched.content_key
+            LEFT JOIN pop3_messages AS pm
+              ON pm.account_id = m.account_id AND pm.mailbox = m.mailbox AND pm.uid = m.uid
             WHERE m.account_id = ? AND m.mailbox = ?
             ORDER BY m.received DESC
             LIMIT ?
             """,
             matchValues + [.text(accountID), .text(mailbox.name), .integer(Int64(limit))]
         )
-        return rows.map { email(from: $0, in: mailbox, uidValidity: uidValidity) }
+        return rows.map { email(from: Array($0.prefix(9)), in: mailbox, uidValidity: uidValidity, id: $0[9].text) }
     }
 
     private static func likeEscaped(_ query: String) -> String {

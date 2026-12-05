@@ -175,8 +175,44 @@ struct AccountLocalReadTests {
         }
     }
 
+    @Test func pop3Search_usesLocalIndex_andOpensResultByUIDL() async throws {
+        let account: Account = Self.pop3Account()
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        Account.setMailStore(store, for: account.id)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.upsert(mailbox: inbox, uidValidity: nil, uidNext: nil, highestModSeq: nil, lastSync: .now)
+        let reference: Email = Email(
+            received: Date(timeIntervalSince1970: 1_700_000_000),
+            messageID: ["<pop@example.com>"],
+            subject: "POP",
+            uid: UID(7),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([reference], in: inbox)
+        try await store.insertPOP3Mapping(uidl: "uidl-7", uid: UID(7), in: inbox)
+        try await store.saveRawMessage(
+            Data("Subject: POP\r\n\r\nsearchable pop3 phrase".utf8),
+            for: reference
+        )
+        try await store.indexBody(subject: "POP", text: "searchable pop3 phrase", for: ContentKey.forEmail(reference))
+
+        let results: [Email] = try await account.search("searchable pop3 phrase", in: inbox)
+
+        #expect(results.map(\.id) == ["uidl-7"])
+        #expect(results.map(\.uid) == [UID(7)])
+        let opened: Email = try await account.email(results[0])
+        #expect(opened.id == "uidl-7")
+        #expect(opened.body?.text == "searchable pop3 phrase")
+    }
+
     private static func imapAccount() -> Account {
         Account("me@example.com")
+    }
+
+    private static func pop3Account() -> Account {
+        Account(name: "me@example.com", identities: ["me@example.com"], servers: [Server(.pop3)])
     }
 
     private static func temporaryDirectory() -> URL {

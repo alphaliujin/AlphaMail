@@ -97,4 +97,43 @@ struct MailboxTests {
         // Assert
         #expect(actual == expected)
     }
+
+    //Expect: The mailbox is selectable.
+    //Case: When the server lists it without a `\Noselect` attribute.
+    @Test func init_isSelectable_byDefault() throws {
+        let input: IMAP.Mailbox = IMAP.Mailbox(
+            attributes: ["\\HasChildren"],
+            path: try IMAP.Mailbox.Path(name: "INBOX"),
+            extensions: [:]
+        )
+
+        #expect(Mailbox((input, nil)).isSelectable)
+    }
+
+    //Expect: The mailbox is not selectable.
+    //Case: When the server lists it with `\Noselect`, like Gmail's `[Gmail]` hierarchy node.
+    @Test func init_isNotSelectable_whenNoselectAttribute() throws {
+        let input: IMAP.Mailbox = IMAP.Mailbox(
+            attributes: ["\\Noselect"],
+            path: try IMAP.Mailbox.Path(name: "[Gmail]", pathSeparator: "/"),
+            extensions: [:]
+        )
+
+        #expect(!Mailbox((input, nil)).isSelectable)
+    }
+
+    //Expect: Default sync selection excludes the hierarchy node, keeps every role except trash and junk.
+    //Case: When a Gmail account lists `[Gmail]`, Trash, Junk, All Mail and ordinary folders.
+    @Test func defaultSelection_excludesNoselectTrashAndJunk() {
+        let mailboxes: [Mailbox] = [
+            Mailbox("INBOX", role: .inbox),
+            Mailbox("[Gmail]", pathSeparator: "/", isSelectable: false),
+            Mailbox("All Mail", role: nil),
+            Mailbox("Trash", role: .trash),
+            Mailbox("Junk", role: .junk),
+            Mailbox("Archive", role: .archive)
+        ]
+
+        #expect(SyncMailboxes.defaultSelection(mailboxes).map(\.name) == ["INBOX", "All Mail", "Archive"])
+    }
 }

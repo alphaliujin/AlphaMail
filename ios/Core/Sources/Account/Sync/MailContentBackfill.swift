@@ -14,6 +14,39 @@ extension MailSync {
     /// The age, in seconds, below which a message's complete raw form is fetched.
     private static let backfillWindow: TimeInterval = 30 * 24 * 60 * 60
 
+    /// Upgrade a body-only cached message to its complete raw form, so its attachments download on demand.
+    ///
+    /// Called when a body-only cached message is opened (design §5.4 step 2). The cached body keeps serving until the
+    /// fetch succeeds; a failed fetch returns `nil` and leaves the cache unchanged, so the caller keeps showing the
+    /// cached body.
+    public func upgradeContent(for email: Email) async -> Email? {
+        guard let client: any SyncIMAPClient = imapClient else {
+            return nil
+        }
+        guard let uid: UID = email.uid, let mailboxName: String = email.mailboxName else {
+            return nil
+        }
+        guard (try? await store.contentState(for: email)) == .body else {
+            return nil
+        }
+        do {
+            guard try await select(mailboxName, for: email) else {
+                return nil
+            }
+            let data: Data = try await client.fetchComplete(uid: uid)
+            try await store.saveRawMessage(data, for: email)
+            let parsed: Email? = Email(rawMessage: data, uid: email.id, mailboxName: mailboxName)
+            try await store.indexBody(
+                subject: parsed?.subject ?? email.subject,
+                text: Self.indexedText(text: parsed?.body?.text, html: parsed?.body?.html(.none)),
+                for: ContentKey.forEmail(email)
+            )
+            return try? await store.emailContent(for: email)
+        } catch {
+            return nil
+        }
+    }
+
     /// Fetch content for the account's messages that still lack it, newest first.
     ///
     /// One message's failure doesn't stop the pass; it stays queued for the next one.

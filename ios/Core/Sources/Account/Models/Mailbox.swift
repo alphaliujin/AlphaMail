@@ -31,6 +31,8 @@ public struct Mailbox: CustomStringConvertible, Hashable, Identifiable, Sendable
     ///
     /// Only an IMAP `LIST` entry reports one. A JMAP mailbox has a parent, not a path, so it has no separator.
     public let pathSeparator: Character?
+    /// Whether the mailbox can be selected. `\Noselect` mailboxes are hierarchy-only nodes, such as Gmail's `[Gmail]`.
+    public let isSelectable: Bool
     public var isSubscribed: Bool
     public let unreadEmails: Int?
     public let totalEmails: Int?
@@ -48,6 +50,8 @@ public struct Mailbox: CustomStringConvertible, Hashable, Identifiable, Sendable
     ///   - pathSeparator: The character between the levels of the mailbox's path, if the server reported one.
     ///   - role: The standardized role, when available.
     ///   - rights: The access rights for this mailbox. Defaults to an empty `Rights`.
+    ///   - isSelectable: Whether the mailbox can be selected. Defaults to `true`; only IMAP `\Noselect` mailboxes
+    ///     report `false`.
     ///   - isSubscribed: Whether the mailbox is subscribed. Defaults to `true`.
     ///   - unreadEmails: The unread message count, if known.
     ///   - totalEmails: The total message count, if known.
@@ -60,6 +64,7 @@ public struct Mailbox: CustomStringConvertible, Hashable, Identifiable, Sendable
         pathSeparator: Character? = nil,
         role: Role? = nil,
         rights: Rights = Rights(),
+        isSelectable: Bool = true,
         isSubscribed: Bool = true,
         unreadEmails: Int? = nil,
         totalEmails: Int? = nil,
@@ -69,6 +74,7 @@ public struct Mailbox: CustomStringConvertible, Hashable, Identifiable, Sendable
         self.pathSeparator = pathSeparator
         self.role = role
         self.rights = rights
+        self.isSelectable = isSelectable
         self.isSubscribed = isSubscribed
         self.unreadEmails = unreadEmails
         self.totalEmails = totalEmails
@@ -92,6 +98,7 @@ extension Mailbox {
         self.pathSeparator = mailbox.0.path.pathSeparator
         self.role = Self.specialUseRole(mailbox.0.attributes) ?? mailbox.0.path.suggestedRole  // Prefer RFC 6154 attributes
         self.rights = mailbox.0.path.suggestedRights  // Shim mailbox permissions until IMAP MYRIGHTS implemented
+        self.isSelectable = !mailbox.0.hasEffectiveAttribute(.noSelect)
         self.isSubscribed = !mailbox.0.attributes.filter({ $0 == .subscribed }).isEmpty
         self.unreadEmails = mailbox.1?.unseenCount
         self.totalEmails = mailbox.1?.messageCount
@@ -119,6 +126,7 @@ extension Mailbox {
         self.pathSeparator = nil  // JMAP mailboxes have a parent, not a path
         self.role = mailbox.role
         self.rights = mailbox.rights
+        self.isSelectable = true
         self.isSubscribed = mailbox.isSubscribed
         self.unreadEmails = mailbox.unreadEmails
         self.totalEmails = mailbox.totalEmails

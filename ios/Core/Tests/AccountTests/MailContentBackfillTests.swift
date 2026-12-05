@@ -455,6 +455,100 @@ struct MailContentBackfillTests {
         #expect(MailSync.hasAttachments(in: structure))
     }
 
+    @Test func upgrade_bodyOnlyContent_fetchesCompleteAndPersists() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<upgrade@example.com>"],
+            subject: "Upgrade",
+            uid: UID(14),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        try await store.upsert(mailbox: inbox, uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil, lastSync: nil)
+        try await store.saveBody(html: nil, text: "cached body", for: email)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil)
+        )
+        client.rawMessages[UID(14)] = Data("Subject: Upgrade\r\nContent-Type: text/plain; charset=utf-8\r\n\r\ncomplete body".utf8)
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        let upgraded: Email? = await sync.upgradeContent(for: email)
+
+        #expect(upgraded?.body?.text == "complete body")
+        #expect(client.selectedMailboxes == ["INBOX"])
+        #expect(client.completeRequests == [UID(14)])
+        #expect(try await store.contentState(for: email) == .complete)
+        let cached: Email = try #require(try await store.emailContent(for: email))
+        #expect(cached.body?.text == "complete body")
+        #expect(try await store.search("complete body", in: inbox).map(\.uid) == [UID(14)])
+    }
+
+    @Test func upgrade_fetchFailure_keepsBodyOnlyCache() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<offline@example.com>"],
+            subject: "Offline",
+            uid: UID(15),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([email], in: inbox)
+        try await store.upsert(mailbox: inbox, uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil, lastSync: nil)
+        try await store.saveBody(html: nil, text: "still cached", for: email)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil)
+        )
+        client.completeErrors[UID(15)] = FakeClientError()
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        let upgraded: Email? = await sync.upgradeContent(for: email)
+
+        #expect(upgraded == nil)
+        #expect(try await store.contentState(for: email) == .body)
+        let cached: Email = try #require(try await store.emailContent(for: email))
+        #expect(cached.body?.text == "still cached")
+    }
+
+    @Test func upgrade_completeOrMetadataContent_isNoop() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let complete: Email = Email(
+            received: Date(timeIntervalSinceNow: -60),
+            messageID: ["<done@example.com>"],
+            subject: "Done",
+            uid: UID(16),
+            mailboxName: "INBOX"
+        )
+        let metadataOnly: Email = Email(
+            received: Date(timeIntervalSinceNow: -60),
+            messageID: ["<bare@example.com>"],
+            subject: "Bare",
+            uid: UID(17),
+            mailboxName: "INBOX"
+        )
+        try await store.insert([complete, metadataOnly], in: inbox)
+        try await store.saveRawMessage(Data("Subject: Done\r\n\r\nbody".utf8), for: complete)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil)
+        )
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        #expect(await sync.upgradeContent(for: complete) == nil)
+        #expect(await sync.upgradeContent(for: metadataOnly) == nil)
+
+        #expect(client.completeRequests.isEmpty)
+        #expect(client.selectedMailboxes.isEmpty)
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }

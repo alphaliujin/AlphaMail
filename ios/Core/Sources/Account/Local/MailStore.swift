@@ -94,6 +94,9 @@ public actor MailStore {
     /// The `messages` columns, in the order ``email(from:in:uidValidity:)`` expects.
     static let messageColumns: String = "uid, message_id, thread_id, in_reply_to, addresses, subject, sent, received, flags"
 
+    /// ``messageColumns`` qualified with the `messages` table's alias `m`, for queries that join other tables.
+    static let messageColumnsQualified: String = "m.uid, m.message_id, m.thread_id, m.in_reply_to, m.addresses, m.subject, m.sent, m.received, m.flags"
+
     let accountID: String
     let database: SQLiteDatabase
     let directory: URL
@@ -169,15 +172,17 @@ public actor MailStore {
     /// - Parameters:
     ///   - emails: The messages to store. Every message must have a UID.
     ///   - mailbox: The mailbox they were fetched from.
-    public func insert(_ emails: [Email], in mailbox: Mailbox) throws {
+    ///   - preservingFlags: When a message already has a row, keep its stored flags instead of taking the email's.
+    ///     POP3 heals use this: its flags exist only locally, and a re-downloaded message carries none.
+    public func insert(_ emails: [Email], in mailbox: Mailbox, preservingFlags: Bool = false) throws {
         try database.runTransaction {
             for email in emails {
-                try insert(email, in: mailbox)
+                try insert(email, in: mailbox, preservingFlags: preservingFlags)
             }
         }
     }
 
-    private func insert(_ email: Email, in mailbox: Mailbox) throws {
+    private func insert(_ email: Email, in mailbox: Mailbox, preservingFlags: Bool) throws {
         guard let uid: UID = email.uid else {
             throw MailStoreError.missingUID
         }
@@ -186,6 +191,12 @@ public actor MailStore {
             "INSERT OR IGNORE INTO contents (account_id, content_key, content_state) VALUES (?, ?, 0)",
             [.text(accountID), .text(contentKey)]
         )
+        let storedFlags: Int64
+        if preservingFlags, let stored: Set<Flag> = try flags(in: mailbox, uid: uid) {
+            storedFlags = Self.mask(of: stored)
+        } else {
+            storedFlags = Self.mask(of: email.flags)
+        }
         try run(
             """
             INSERT OR REPLACE INTO messages
@@ -204,7 +215,7 @@ public actor MailStore {
                 email.subject.map(SQLiteValue.text) ?? .null,
                 email.sent.map { .real($0.timeIntervalSince1970) } ?? .null,
                 email.received.map { .real($0.timeIntervalSince1970) } ?? .null,
-                .integer(Self.mask(of: email.flags))
+                .integer(storedFlags)
             ]
         )
     }

@@ -510,7 +510,6 @@ extension Account {
     public func search(_ query: String, in mailbox: Mailbox) async throws -> [Email] {
         let trimmed: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        // A synced mailbox is searched in the local full-text index; only mailboxes without local data use the server.
         if let store: MailStore = try? mailStore, (try? await store.mailbox(named: mailbox.name)) != nil {
             return try await searchLocal(trimmed, in: mailbox)
         }

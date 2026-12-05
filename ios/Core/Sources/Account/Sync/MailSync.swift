@@ -22,12 +22,12 @@ enum SyncPlanner {
 
 /// The set of mailboxes a sync covers by default.
 public enum SyncMailboxes {
-    /// Every mailbox except Trash and Junk, in server order.
+    /// Every selectable mailbox except Trash and Junk, in server order.
     ///
-    /// All Mail is kept: untagged Gmail mail only exists there. IMAP's non-selectable attribute isn't exposed by
-    /// ``Mailbox``, so its mailboxes can't be excluded here.
+    /// All Mail is kept: untagged Gmail mail only exists there. `\Noselect` mailboxes, such as Gmail's `[Gmail]`
+    /// hierarchy node, are excluded because they cannot be selected.
     public static func defaultSelection(_ mailboxes: [Mailbox]) -> [Mailbox] {
-        mailboxes.filter { $0.role != .trash && $0.role != .junk }
+        mailboxes.filter { $0.role != .trash && $0.role != .junk && $0.isSelectable }
     }
 }
 
@@ -37,6 +37,24 @@ public enum MailSyncError: Error {
     case missingIMAPClient
     /// A POP3 sync was started without a POP3 client.
     case missingPOP3Client
+    /// A POP3 sync downloaded every message it could, but `count` messages failed and stay queued for the next sync.
+    case messagesNotDownloaded(Int)
+}
+
+extension MailSyncError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .missingIMAPClient:
+            NSLocalizedString("sync_error_no_imap_connection", comment: "")
+        case .missingPOP3Client:
+            NSLocalizedString("sync_error_no_pop3_connection", comment: "")
+        case .messagesNotDownloaded(let count):
+            String(
+                format: NSLocalizedString("sync_error_messages_not_downloaded", comment: ""),
+                Int64(count)
+            )
+        }
+    }
 }
 
 /// Synchronizes one account's mailbox metadata with the server.
@@ -252,22 +270,36 @@ public actor MailSync {
         let total: Int = added.count + healable.count
 
         var synced: Int = 0
+        var failed: Int = 0
         for entry in healable {
             guard let index: Int = indexByUIDL[entry.uidl] else {
                 continue
             }
-            let raw: Data = Data(try await client.retrieve(index).utf8)
-            try await storePOP3Message(raw, uidl: entry.uidl, uid: entry.uid, in: inbox)
-            synced += 1
-            emit(.progress(synced: synced, total: total))
+            do {
+                let raw: Data = Data(try await client.retrieve(index).utf8)
+                try await storePOP3Message(raw, uidl: entry.uidl, uid: entry.uid, in: inbox)
+                synced += 1
+                emit(.progress(synced: synced, total: total))
+            } catch {
+                // A failing message must not stop the others; it stays queued for the next sync.
+                failed += 1
+            }
         }
 
         for (index, identifier) in uidl.sorted(by: { $0.key < $1.key }) where added.contains(identifier) {
-            let uid: UID = try await store.allocatePOP3UID(in: inbox)
-            let raw: Data = Data(try await client.retrieve(index).utf8)
-            try await storePOP3Message(raw, uidl: identifier, uid: uid, in: inbox)
-            synced += 1
-            emit(.progress(synced: synced, total: total))
+            do {
+                let uid: UID = try await store.allocatePOP3UID(in: inbox)
+                let raw: Data = Data(try await client.retrieve(index).utf8)
+                try await storePOP3Message(raw, uidl: identifier, uid: uid, in: inbox)
+                synced += 1
+                emit(.progress(synced: synced, total: total))
+            } catch {
+                failed += 1
+            }
+        }
+        try await store.upsert(mailbox: inbox, uidValidity: nil, uidNext: nil, highestModSeq: nil, lastSync: .now)
+        guard failed == 0 else {
+            throw MailSyncError.messagesNotDownloaded(failed)
         }
     }
 
@@ -292,7 +324,7 @@ public actor MailSync {
         )
         // The mapping row is written last: anything a crash loses before it is redone on the next sync.
         try await store.saveRawMessage(raw, for: email)
-        try await store.insert([email], in: mailbox)
+        try await store.insert([email], in: mailbox, preservingFlags: true)
         try await store.indexBody(
             subject: email.subject,
             text: Self.indexedText(text: email.body?.text, html: email.body?.html(.none)),
