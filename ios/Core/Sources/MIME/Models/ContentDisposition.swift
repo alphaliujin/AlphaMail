@@ -65,11 +65,17 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             readDate: Date? = nil,
             size: Int? = nil
         ) {
+            let filename: String? = filename.map { Self.removingLineBreaks($0).trimmed() }
             self.filename = !(filename ?? "").isEmpty ? filename : nil  // Prevent empty name
             self.creationDate = creationDate
             self.modificationDate = modificationDate
             self.readDate = readDate
             self.size = (size ?? 0) > 0 ? size : nil  // Prevent zero-byte size
+        }
+
+        /// Replaces CR and LF with spaces, so a name read from one message can't add a header when the part is sent.
+        private static func removingLineBreaks(_ string: String) -> String {
+            string.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
         }
 
         /// Decode the `filename*` parameter, which is `charset'language'percent-encoded-value`.
@@ -101,10 +107,10 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             lazy var formatter: RFC822DateFormatter = RFC822DateFormatter()
             var rawValue: [String] = []
             if let filename {
-                if filename.ascii == nil {
-                    rawValue.append("\(String.extendedFilename)=UTF-8''\(filename.rfc2231Encoded)")
-                } else {
+                if let ascii: String = filename.ascii, !ascii.contains("\""), !ascii.contains("\\") {
                     rawValue.append("\(String.filename)=\"\(filename)\"")
+                } else {
+                    rawValue.append("\(String.extendedFilename)=UTF-8''\(filename.rfc2231Encoded)")
                 }
             }
             if let creationDate {

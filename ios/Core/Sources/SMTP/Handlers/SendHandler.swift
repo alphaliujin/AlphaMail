@@ -14,11 +14,9 @@ import NIOSSL
 /// `DATA`, the email, and `QUIT`. `done` succeeds after the reply to `QUIT`, or fails with the first error.
 ///
 /// - Important: Known problems:
-///   - Two `fatalError` calls crash the app on unexpected server behavior: a reply while the TLS handler is being
-///     added, and a positive reply after an error was already recorded.
 ///   - Any 2xx or 3xx reply moves on to the next step; the code isn't checked against the one the step expects.
 ///   - With ``ConnectionSecurity/none``, the user name and password are sent unencrypted.
-// TODO: Fail `done` instead of calling `fatalError` (#647), and check each reply code against the step.
+// TODO: Check each reply code against the step.
 final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
     let email: Email
     /// The one recipient this session sends to.
@@ -161,7 +159,8 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                     }
                 }
             case .tlsHandlerToBeAdded:
-                fatalError("SMTP.SendHandler.channelRead(context:data:) before TLS handler added to pipeline")
+                expect = .error(SMTPError.response("Unexpected reply before the TLS handler was added"))
+                context.close(promise: nil)
             case .okForAuthBegin:
                 if server.oauthToken != nil {
                     send(context: context, command: .mailFrom(email.sender))
@@ -192,8 +191,9 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
                 done.succeed()
                 context.close(promise: nil)
                 expect = .nothing
-            case .error(let error):
-                fatalError("SMTP.SendHandler.channelRead(context:data:) after error: \(error)")
+            case .error:
+                expect = .nothing
+                context.close(promise: nil)
             case .nothing:
                 break
             }

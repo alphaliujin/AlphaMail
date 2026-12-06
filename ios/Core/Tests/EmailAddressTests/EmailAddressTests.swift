@@ -51,4 +51,23 @@ struct EmailAddressTests {
         #expect(EmailAddress("name@example.com", label: "Example Name").description == "Example Name <name@example.com>")
         #expect(EmailAddress("name@example.com").description == "name@example.com")
     }
+
+    @Test func init_stripsLineBreaksFromValueAndLabel() {
+        let address: EmailAddress = EmailAddress(
+            "user@example.com\r\nBcc: victim@example.com",
+            label: "Name\r\nBcc: victim@example.com"
+        )
+        #expect(!address.value.unicodeScalars.contains("\r"))
+        #expect(!address.value.unicodeScalars.contains("\n"))
+        #expect(!(address.label ?? "").unicodeScalars.contains("\r"))
+        #expect(!(address.label ?? "").unicodeScalars.contains("\n"))
+        #expect(address.value.hasPrefix("user@example.com"))
+    }
+
+    @Test func init_stripsLineBreaksFromDisplayName() {
+        let address: EmailAddress = "Name\r\nBcc: victim@example.com <user@example.com>"
+        #expect(address.value == "user@example.com")
+        #expect(!(address.label ?? "").unicodeScalars.contains("\r"))
+        #expect(!(address.label ?? "").unicodeScalars.contains("\n"))
+    }
 }

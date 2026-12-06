@@ -23,6 +23,23 @@ struct EmailHTMLTests {
         #expect(html.contains("https://example.com/a.png"))
     }
 
+    @Test func document_addsCSPWhenRemoteIsAllowed() {
+        let html: String = EmailHTML.document(
+            "<img src=\"https://example.com/a.png\">",
+            allowRemote: true
+        )
+        #expect(html.contains("Content-Security-Policy"))
+        #expect(html.contains("img-src data: https:"))
+    }
+
+    @Test func document_wrapsHeadEvenWhenCommentContainsDecoyHead() {
+        let html: String = EmailHTML.document(
+            "<!-- <head> --><img src=\"https://example.com/a.png\">",
+            allowRemote: false
+        )
+        #expect(html.hasPrefix("<!DOCTYPE html><html><head><meta http-equiv=\"Content-Security-Policy\""))
+    }
+
     @Test func document_keepsLinksButBlocksRemoteSources() {
         let html: String = EmailHTML.document(
             "<a href=\"https://example.com\">link</a><img src='https://example.com/a.png'>",
@@ -42,5 +59,17 @@ struct EmailHTMLTests {
         let html: String = EmailHTML.document(html: "<p>rich</p>", text: "plain", allowRemote: false)
         #expect(html.contains("<p>rich</p>"))
         #expect(!html.contains("plain"))
+    }
+
+    @Test func hasRemoteContent_detectsRemoteResources() {
+        #expect(EmailHTML.hasRemoteContent("<img src=\"https://example.com/a.png\">"))
+        #expect(EmailHTML.hasRemoteContent("<img src=//example.com/a.png>"))
+        #expect(EmailHTML.hasRemoteContent("<div style=\"background: url('https://example.com/a.png')\"></div>"))
+        #expect(EmailHTML.hasRemoteContent("<link rel=\"stylesheet\" href=\"https://example.com/a.css\">"))
+    }
+
+    @Test func hasRemoteContent_ignoresLocalAndDataResources() {
+        #expect(!EmailHTML.hasRemoteContent("<img src=\"data:image/png;base64,AAAA\">"))
+        #expect(!EmailHTML.hasRemoteContent("<p>Hello</p>"))
     }
 }

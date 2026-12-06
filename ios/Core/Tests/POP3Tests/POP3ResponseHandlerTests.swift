@@ -39,4 +39,27 @@ struct POP3ResponseHandlerTests {
             }
         }
     }
+
+    @Test func channelRead_failsAndCloses_whenMessageExceedsLimit() throws {
+        let channel: EmbeddedChannel = EmbeddedChannel()
+        let promise: EventLoopPromise<[String]> = channel.eventLoop.makePromise(of: [String].self)
+        try channel.pipeline.syncOperations.addHandler(
+            POP3ResponseHandler(multiline: true, promise: promise, maximumBytes: 10)
+        )
+
+        try channel.writeInbound(ByteBuffer(string: "+OK 1 message"))
+        try channel.writeInbound(ByteBuffer(string: "0123456789"))
+
+        do {
+            _ = try promise.futureResult.wait()
+            Issue.record("Expected a size failure")
+        } catch let error as POP3Error {
+            guard case .messageTooLarge(let limit) = error else {
+                Issue.record("Unexpected error: \(error)")
+                return
+            }
+            #expect(limit == 10)
+        }
+        #expect(channel.isActive == false)
+    }
 }

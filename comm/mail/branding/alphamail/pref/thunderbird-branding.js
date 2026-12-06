@@ -23,8 +23,8 @@ pref(
   "mail.intra.nsfocus.com"
 );
 pref("mail.alphamail.setup.internal.outgoing.type", "smtp");
-pref("mail.alphamail.setup.internal.outgoing.port", 25);
-pref("mail.alphamail.setup.internal.outgoing.socketType", 0);
+pref("mail.alphamail.setup.internal.outgoing.port", 465);
+pref("mail.alphamail.setup.internal.outgoing.socketType", 3);
 pref("mail.alphamail.setup.internal.outgoing.auth", 3);
 
 // NSFOCUS external mail setup preset (dynamic password).
@@ -185,3 +185,8 @@ pref("app.shield.optoutstudies.enabled", false);
 pref("nimbus.rollouts.enabled", false);
 pref("mail.inappnotifications.enabled", false);
 pref("mail.server.default.check_time", 30);
+
+// Account setup hardening: never fetch autoconfig or probe servers over a
+// channel an active attacker could force to plaintext.
+pref("mailnews.auto_config.fetchFromISP.sslOnly", true);
+pref("mailnews.auto_config.guess.sslOnly", true);

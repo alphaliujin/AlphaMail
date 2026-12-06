@@ -249,7 +249,7 @@ from mozversioncontrol.repo.base import get_tool_path
 #### 绿盟内网邮箱（`@intra.nsfocus.com`）
 
 - 收件：POP3 `mail.intra.nsfocus.com:995`，SSL/TLS；
-- 发件：SMTP `mail.intra.nsfocus.com:25`，无加密；
+- 发件：SMTP `mail.intra.nsfocus.com:465`，SSL/TLS；
 - 用户名：**完整邮箱地址**；
 - 单一密码流程；
 - 默认账户名：**绿盟内网邮箱**；
@@ -267,7 +267,7 @@ pref("mail.alphamail.setup.external.*", ...)
 关键点：
 
 - `internal.incoming.port = 995`，`external.incoming.port = 995`（实际 996 由代码动态尝试）；
-- `external.outgoing.port = 465`；
+- `internal.outgoing.port = 465`，`external.outgoing.port = 465`，均为 SSL/TLS（内网服务器同时支持 25/587 的 STARTTLS 和 465 的隐式 TLS）；
 - `external.username = "%EMAILLOCALPART%"`；
 - `internal.username = "%EMAILADDRESS%"`；
 - `external.checkForNewMail = false`，`internal.checkForNewMail = true`；
@@ -893,3 +893,16 @@ document.l10n.ready.then(() => {
 - 代码检查：修改的 C++（clang-format）与 JS（eslint）文件均 0 问题；
 - 产物检查：`dist/bin` 与 `chrome.manifest` 中无 `newsblog`、`feed-subscriptions`、`rss.svg`、`folder-rss.svg` 资源，`FeedUtils` 等模块不再打包；zh-CN langpack 内无 newsblog/feeds 条目；应用体积 373 MB（安装版旧构建 375 MB，构建状态不同，仅作参考）；
 - Windows：本次改动均位于共享源码，Windows 专属 `nsWindowsShellService.cpp` 与打包清单已同步修改，行为与 macOS 一致；本机未编译或运行 Windows 版本。
+
+## 19. 安全加固（2026-12-06）
+
+### 19.1 账户配置验证
+- 非交互式配置检查（后台探测）遇到证书错误时不再弹出证书例外对话框，而是直接报登录失败；只有用户正在等待结果的交互式检查才允许添加例外。
+- 修复证书例外对话框与用户取消之间的竞态：取消发生在对话框打开之前或打开过程中时，不会再弹出或残留对话框。
+- 外网 996 收件探测仅在收件与发件服务器主机名相同时，才复用发件用户名和密码；用户修改收件主机后，发件凭据不会发送到新主机。
+- 品牌默认启用 `mailnews.auto_config.fetchFromISP.sslOnly` 和 `mailnews.auto_config.guess.sslOnly`，自动配置不再通过可被降级为明文的通道获取配置或探测服务器。
+
+### 19.2 验证
+- 构建：`./mach build faster` 通过（0 个编译警告）。
+- 打包检查：`AlphaMail.app/Contents/Resources/defaults/pref/thunderbird-branding.js` 已包含 465/SSL 预置和两个 `sslOnly` 首选项。
+- 自动化测试：`./mach test comm/mail/components/accountcreation/test/xpcshell/test_configVerifier.js comm/mail/components/accountcreation/test/xpcshell/test_guessConfig.js`，2 个用例均 PASS。

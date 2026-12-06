@@ -112,6 +112,17 @@ xcodebuild build \
 - Settings: per-account offline storage usage, a sync-range explanation (all history offline; attachments from the last 30 days download automatically, older ones on demand) and "Clear Offline Data"; deleting an account removes its whole local directory, pooled clients and sync engine
 - Details and verification: `AlphaMail-iPhone-M9记录.md`
 
+## Security fixes
+
+- NSFOCUS internal SMTP now uses implicit TLS on `mail.nsfocus.com:465` instead of plaintext port 25 (the server also supports STARTTLS on 25 and 587); the provider preset and its unit test were updated
+- The reader rebuilds every message into its own document, so the Content-Security-Policy can't be suppressed by a decoy `<head>` inside a comment; remote images and styles stay blocked until "Show Remote Content" is tapped
+- Email JavaScript is disabled in the reader, and only links the user taps open outside the app (meta refresh, forms and scripts can't navigate)
+- Addresses and attachment filenames have CR/LF replaced, so a crafted header can't inject SMTP commands or extra headers when replying or forwarding; ASCII filenames containing quotes or backslashes are written with RFC 2231
+- Message bodies are capped at 50 MB in the POP3 response handler and the IMAP parser, and POP3 sync skips oversized messages from `LIST` before downloading them
+- An unexpected SMTP reply order now fails the send instead of crashing the app, and message bodies are no longer printed to the console in release builds
+
+Verification: `swift test` in `Core` passes apart from two XCTest-environment tests in `AccountTests` (`isTestEnvironment` checks `XCTestSessionIdentifier`, which the SwiftPM runner doesn't set); the full `ThunderbirdTests` suite has one pre-existing failure, a date test that hard-codes "1 day ago" and runs in a Chinese-locale simulator (it passes with `-testLanguage en`). A blocked POP3 greeting test that never completed was fixed to fire the error from the pipeline head. In the iPhone 18 Pro simulator (iOS 27.0, English) a seeded HTML message with a remote image opens with the text visible and no image, shows "Show Remote Content", and loads the image after the button is tapped.
+
 ## TestFlight
 
 Before uploading, create the app record once in App Store Connect (My Apps → + → New App):

@@ -49,7 +49,7 @@ struct ProviderPresetTests {
         #expect(account.outgoingServer?.connectionSecurity == .tls)
     }
 
-    @Test func makeAccount_usesFullAddressAndPort25ForNSFOCUSInternal() throws {
+    @Test func makeAccount_usesFullAddressAndEncryptedSMTPForNSFOCUSInternal() throws {
         let account: Account = try #require(
             ProviderPreset.nsfocus.makeAccount(
                 email: "user@intra.nsfocus.com",
@@ -60,9 +60,9 @@ struct ProviderPresetTests {
         #expect(account.incomingServer?.serverProtocol == .pop3)
         #expect(account.incomingServer?.username == "user@intra.nsfocus.com")
         #expect(account.outgoingServer?.username == "user@intra.nsfocus.com")
-        #expect(account.outgoingServer?.port == 25)
+        #expect(account.outgoingServer?.port == 465)
         let outgoing: Server = try #require(account.outgoingServer)
-        #expect(outgoing.connectionSecurity == .none)
+        #expect(outgoing.connectionSecurity == .tls)
     }
 
     @Test func domains_qq_listsAllMailDomains() {

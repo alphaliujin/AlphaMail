@@ -13,6 +13,9 @@ import Synchronization
 /// Supports the commands AlphaMail needs: `USER`/`PASS`, `STAT`, `LIST`, `UIDL`, `TOP`, `RETR`, `DELE` and `QUIT`.
 /// TLS is implicit (POP3S); plaintext is allowed for local testing.
 public final class POP3Client {
+    /// The largest message body kept in memory; a larger message fails instead of exhausting memory.
+    public static let maximumMessageBytes: Int = 50 * 1024 * 1024
+
     public let server: Server
 
     public var isConnected: Bool { channel?.isActive == true }
@@ -216,14 +219,21 @@ final class POP3ResponseHandler: ChannelInboundHandler, RemovableChannelHandler,
     typealias InboundIn = ByteBuffer
     typealias InboundOut = ByteBuffer
 
-    init(multiline: Bool, promise: EventLoopPromise<[String]>) {
+    init(
+        multiline: Bool,
+        promise: EventLoopPromise<[String]>,
+        maximumBytes: Int = POP3Client.maximumMessageBytes
+    ) {
         self.multiline = multiline
         self.promise = promise
+        self.maximumBytes = maximumBytes
     }
 
     private let multiline: Bool
     private let promise: EventLoopPromise<[String]>
+    private let maximumBytes: Int
     private var receivedFirstLine: Bool = false
+    private var receivedBytes: Int = 0
     private var lines: [String] = []
 
     // MARK: ChannelInboundHandler
@@ -246,7 +256,15 @@ final class POP3ResponseHandler: ChannelInboundHandler, RemovableChannelHandler,
             promise.succeed(lines)
             return
         }
-        lines.append(line.hasPrefix("..") ? String(line.dropFirst()) : line)
+        let unfolded: String = line.hasPrefix("..") ? String(line.dropFirst()) : line
+        receivedBytes += unfolded.utf8.count + 2
+        guard receivedBytes <= maximumBytes else {
+            promise.fail(POP3Error.messageTooLarge(maximumBytes))
+            lines.removeAll()
+            context.close(promise: nil)
+            return
+        }
+        lines.append(unfolded)
     }
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {

@@ -40,6 +40,7 @@ struct ReadEmailView: View {
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
     @State private var error: Error?
+    @State private var remoteContentMessageID: String?
     private let tempEmail: TempEmail?
 
     private var account: Account? {
@@ -125,11 +126,21 @@ struct ReadEmailView: View {
                         .padding()
                         Divider()
                     }
+                    if remoteContentMessageID != email.id,
+                        let bodyHTML: String = email.body?.html(),
+                        EmailHTML.hasRemoteContent(bodyHTML)
+                    {
+                        Button("show_remote_content_button") {
+                            remoteContentMessageID = email.id
+                        }
+                        .padding()
+                        Divider()
+                    }
                     WebView(
                         htmlString: EmailHTML.document(
                             html: email.body?.html(),
                             text: email.body?.text,
-                            allowRemote: true
+                            allowRemote: remoteContentMessageID == email.id
                         )
                     )
                 }
@@ -423,7 +434,9 @@ struct WebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let view: WKWebView = WKWebView()
+        let configuration: WKWebViewConfiguration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view: WKWebView = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         return view
@@ -448,7 +461,9 @@ struct WebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view: WKWebView = WKWebView()
+        let configuration: WKWebViewConfiguration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view: WKWebView = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         return view
@@ -471,7 +486,9 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let scheme: String = url.scheme?.lowercased() ?? ""
         guard scheme == "about" || scheme == "data" else {
             decisionHandler(.cancel)
-            openExternally(url)
+            if navigationAction.navigationType == .linkActivated {
+                openExternally(url)
+            }
             return
         }
         decisionHandler(.allow)
@@ -484,7 +501,9 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if let url: URL = navigationAction.request.url {
+        if navigationAction.navigationType == .linkActivated,
+            let url: URL = navigationAction.request.url
+        {
             openExternally(url)
         }
         return nil

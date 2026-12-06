@@ -27,11 +27,9 @@ struct POP3GreetingHandlerTests {
         let channel: EmbeddedChannel = EmbeddedChannel()
         let promise: EventLoopPromise<String> = channel.eventLoop.makePromise(of: String.self)
         try channel.pipeline.syncOperations.addHandler(POP3GreetingHandler(promise: promise))
-        let context: ChannelHandlerContext = try channel.pipeline.syncOperations.context(
-            handlerType: POP3GreetingHandler.self
-        )
 
-        context.fireErrorCaught(POP3Error.notConnected)
+        // An error fired from the handler's own context skips it, like any other inbound event.
+        channel.pipeline.syncOperations.fireErrorCaught(POP3Error.notConnected)
 
         do {
             _ = try promise.futureResult.wait()

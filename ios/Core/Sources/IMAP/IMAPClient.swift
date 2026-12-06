@@ -583,12 +583,18 @@ private func TLSClientHandler(serverHostname: String? = nil) throws -> NIOSSLCli
     try NIOSSLClientHandler(context: .ssl, serverHostname: serverHostname)
 }
 
-private extension ResponseParser.Options {
+/// Limits that keep one message from exhausting memory.
+enum IMAPLimits {
+    /// The largest message body the parser keeps in memory; a larger body fails instead of exhausting memory.
+    static let maximumMessageBytes: UInt64 = 50 * 1024 * 1024
+}
+
+extension ResponseParser.Options {
     static var max: Self {
         Self(
             bufferLimit: 1024 * 1024,
             messageAttributeLimit: .max,
-            bodySizeLimit: .max,
+            bodySizeLimit: IMAPLimits.maximumMessageBytes,
             literalSizeLimit: IMAPDefaults.literalSizeLimit
         )
     }

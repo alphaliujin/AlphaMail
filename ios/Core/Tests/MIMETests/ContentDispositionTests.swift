@@ -100,4 +100,19 @@ extension ContentDispositionTests.FileTests {
         let file: ContentDisposition.File = ContentDisposition.File("attachment; filename=\"fallback.pdf\"; filename*=ISO-8859-1''%E9")
         #expect(file.filename == "fallback.pdf")
     }
+
+    @Test func file_stripsLineBreaksFromRFC2231Filename() {
+        let file: ContentDisposition.File = ContentDisposition.File("attachment; filename*=UTF-8''a%0D%0Ab.pdf")
+        #expect(file.filename == "a  b.pdf")
+    }
+
+    @Test func file_stripsLineBreaksFromFilenameArgument() {
+        let file: ContentDisposition.File = ContentDisposition.File(filename: "a\r\nb.pdf")
+        #expect(file.filename == "a  b.pdf")
+    }
+
+    @Test func file_encodesQuotesAndBackslashesInASCIIName() {
+        let file: ContentDisposition.File = ContentDisposition.File(filename: "a\"b\\c.pdf")
+        #expect(file.rawValue == "filename*=UTF-8''a%22b%5Cc.pdf")
+    }
 }

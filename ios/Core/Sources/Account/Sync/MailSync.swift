@@ -4,6 +4,7 @@
 
 import Foundation
 import IMAP
+import POP3
 
 struct MailboxDiff: Equatable {
     let added: [UID]
@@ -66,6 +67,9 @@ public actor MailSync {
 
     /// The name of the single mailbox a POP3 account stores its mail in.
     static let pop3MailboxName: String = "INBOX"
+
+    /// The largest POP3 message the sync downloads; larger messages stay on the server.
+    static let maximumPOP3MessageBytes: Int = POP3Client.maximumMessageBytes
 
     public let accountID: UUID
 
@@ -289,6 +293,10 @@ public actor MailSync {
         }
         let inbox: Mailbox = Mailbox(Self.pop3MailboxName, role: .inbox)
         let uidl: [Int: String] = try await client.uidl()
+        let sizes: [Int: Int] = Dictionary(
+            ((try? await client.list()) ?? []).map { ($0.index, $0.size) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let serverUIDLs: Set<String> = Set(uidl.values)
         let indexByUIDL: [String: Int] = Dictionary(
             uidl.map { ($0.value, $0.key) },
@@ -316,6 +324,10 @@ public actor MailSync {
             guard let index: Int = indexByUIDL[entry.uidl] else {
                 continue
             }
+            if let size: Int = sizes[index], size > Self.maximumPOP3MessageBytes {
+                failed += 1
+                continue
+            }
             do {
                 let raw: Data = Data(try await client.retrieve(index).utf8)
                 try await storePOP3Message(raw, uidl: entry.uidl, uid: entry.uid, in: inbox)
@@ -328,6 +340,10 @@ public actor MailSync {
         }
 
         for (index, identifier) in uidl.sorted(by: { $0.key < $1.key }) where added.contains(identifier) {
+            if let size: Int = sizes[index], size > Self.maximumPOP3MessageBytes {
+                failed += 1
+                continue
+            }
             do {
                 let uid: UID = try await store.allocatePOP3UID(in: inbox)
                 let raw: Data = Data(try await client.retrieve(index).utf8)

@@ -121,7 +121,12 @@ export class ConfigVerifier {
         secInfo = url.failedSecInfo;
       }
 
-      this.informUserOfCertError(secInfo, url);
+      if (this.interactive) {
+        this.informUserOfCertError(secInfo, url);
+      } else {
+        // Nobody is waiting on this check, so it must not open a dialog.
+        this._failed(url);
+      }
     } else if (this.alter) {
       // Try other variations.
       this.server.closeCachedConnections();
@@ -311,7 +316,18 @@ export class ConfigVerifier {
     };
 
     const deferred = Promise.withResolvers();
-    const dialog = Services.wm
+    let dialog;
+    const onAbort = () => {
+      if (!dialog?.closed) {
+        dialog?.close();
+      }
+    };
+    if (this.signal.aborted) {
+      this._failed(location);
+      return;
+    }
+    this.signal.addEventListener("abort", onAbort, { once: true });
+    dialog = Services.wm
       .getMostRecentWindow("mail:3pane")
       .openDialog(
         "chrome://pippki/content/exceptionDialog.xhtml",
@@ -319,12 +335,6 @@ export class ConfigVerifier {
         "chrome,centerscreen,dependent",
         params
       );
-    const onAbort = () => {
-      if (!dialog.closed) {
-        dialog.close();
-      }
-    };
-    this.signal.addEventListener("abort", onAbort, { once: true });
     function onWindowClosed(win) {
       if (win == dialog) {
         Services.obs.removeObserver(onWindowClosed, "domwindowclosed");

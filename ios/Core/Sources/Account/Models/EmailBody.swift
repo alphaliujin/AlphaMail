@@ -134,16 +134,9 @@ extension MIME.Part {
                     components.text.append(string)
                 }
             case .message:
-                // Single `message/rfc822` type identifier exists for type `message`
-                // "No encoding other than 7bit, 8bit, or binary is permitted for messages or parts of type message"
-                // https://www.w3.org/Protocols/rfc1341/7_3_Message.html
-                if let body: Body = try? Body(data) {
-                    // TODO: Handle forwarded/attached message
-                    print(body)
-                } else if let text: String = try? String(contentTransferEncoding, data: data, encoding: .ascii) {
-                    // TODO: Handle inline plain text message
-                    print(text)
-                }
+                // TODO: Handle forwarded/attached message
+                // TODO: Handle inline plain text message
+                break
             default:
                 components.0.append(
                     EmailAttachment(

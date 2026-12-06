@@ -10,6 +10,7 @@ public enum POP3Error: Error, CustomStringConvertible, Sendable {
     case authenticationFailed(String)
     case timedOut(seconds: Int64)
     case unsupported(String)
+    case messageTooLarge(Int)
 
     // MARK: CustomStringConvertible
     public var description: String {
@@ -20,6 +21,7 @@ public enum POP3Error: Error, CustomStringConvertible, Sendable {
         case .authenticationFailed(let response): "POP3 authentication failed: \(response)"
         case .timedOut(let seconds): "POP3 timed out after \(seconds) seconds"
         case .unsupported(let feature): "POP3 does not support \(feature)"
+        case .messageTooLarge(let limit): "POP3 message is larger than \(limit) bytes"
         }
     }
 }

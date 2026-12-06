@@ -1556,11 +1556,11 @@ class AccountHubEmail extends HTMLElement {
     );
     config.outgoing.port = Services.prefs.getIntPref(
       `${prefPrefix}.outgoing.port`,
-      25
+      465
     );
     config.outgoing.socketType = Services.prefs.getIntPref(
       `${prefPrefix}.outgoing.socketType`,
-      Ci.nsMsgSocketType.plain
+      Ci.nsMsgSocketType.SSL
     );
     config.outgoing.auth = Services.prefs.getIntPref(
       `${prefPrefix}.outgoing.auth`,
@@ -2063,8 +2063,13 @@ class AccountHubEmail extends HTMLElement {
       // port 995 with the incoming (dynamic) password.
       const preferred = completeConfig.copy();
       preferred.incoming.port = 996;
-      preferred.incoming.username = completeConfig.outgoing.username;
-      preferred.incoming.password = completeConfig.outgoing.password;
+      if (
+        preferred.incoming.hostname.toLowerCase() ===
+        completeConfig.outgoing.hostname.toLowerCase()
+      ) {
+        preferred.incoming.username = completeConfig.outgoing.username;
+        preferred.incoming.password = completeConfig.outgoing.password;
+      }
       preferred.rememberIncomingPassword =
         !!completeConfig.rememberOutgoingPassword;
       try {

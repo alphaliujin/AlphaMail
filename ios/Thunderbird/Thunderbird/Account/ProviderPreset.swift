@@ -225,11 +225,11 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
             ),
             Server(
                 .smtp,
-                connectionSecurity: isInternal ? .none : .tls,
+                connectionSecurity: .tls,
                 authenticationType: .password,
                 username: username,
                 hostname: "mail.nsfocus.com",
-                port: isInternal ? 25 : 465
+                port: 465
             )
         ]
         account.authorization = .basic(user: address.value, password: outgoingPassword)

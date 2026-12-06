@@ -48,13 +48,18 @@ public struct EmailAddress: CustomStringConvertible, EmailAddressProtocol, Expre
     public init(_ value: String, label: String? = nil) {
         let components: [String] = value.trimmed().components(separatedBy: "<")
         if components.count == 2, components[1].hasSuffix(">") {  // "Example Name <name@example.com>"
-            self.value = "\(components[1].dropLast())"
-            self.label = label ?? components[0].trimmed()
+            self.value = Self.removingLineBreaks(String(components[1].dropLast()))
+            self.label = Self.removingLineBreaks(label ?? components[0].trimmed())
         } else {
-            let label: String = label?.trimmed() ?? ""
-            self.value = components[0].trimmed()
+            let label: String = Self.removingLineBreaks(label?.trimmed() ?? "")
+            self.value = Self.removingLineBreaks(components[0].trimmed())
             self.label = !label.isEmpty ? label : nil
         }
+    }
+
+    /// Replaces CR and LF with spaces, so an address or label can't add an SMTP command or a header.
+    private static func removingLineBreaks(_ string: String) -> String {
+        string.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
     }
 
     /// Required for `CustomStringConvertible` conformance.

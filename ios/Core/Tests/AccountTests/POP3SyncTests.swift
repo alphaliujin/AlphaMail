@@ -319,8 +319,38 @@ struct POP3SyncTests {
         #expect(try database.query("SELECT COUNT(*) FROM contents") == [[.integer(0)]])
     }
 
-    @Test func pop3Sync_failure_emitsFailedAndThrows() async throws {
+    @Test func pop3Sync_skipsMessagesLargerThanTheLimit() async throws {
         let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let client: FakePOP3Client = FakePOP3Client()
+        client.uidlMap = [1: "uidl-huge", 2: "uidl-small"]
+        client.messages = [
+            1: "Message-ID: <huge@example.com>\r\n\r\nhuge body",
+            2: "Message-ID: <small@example.com>\r\n\r\nsmall body"
+        ]
+        client.sizes = [1: MailSync.maximumPOP3MessageBytes + 1, 2: 100]
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, pop3Client: client)
+
+        do {
+            try await sync.syncPOP3()
+            Issue.record("Expected the sync to fail for the skipped message")
+            return
+        } catch let error as MailSyncError {
+            guard case .messagesNotDownloaded(let count) = error else {
+                Issue.record("Unexpected error: \(error)")
+                return
+            }
+            #expect(count == 1)
+        }
+
+        #expect(client.retrieveCalls == [2])
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        #expect(try await store.pop3Mapping(in: inbox) == ["uidl-small": UID(1)])
+    }
+
+    @Test func pop3Sync_failure_emitsFailedAndThrows() async throws {        let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
         let client: FakePOP3Client = FakePOP3Client()
@@ -380,12 +410,14 @@ private final class FakePOP3Client: SyncPOP3Client, @unchecked Sendable {
     var messages: [Int: String] = [:]
     var uidlError: (any Error)?
     var retrieveErrors: Set<Int> = []
+    var sizes: [Int: Int]?
     var uidlGate: POP3Gate?
     private(set) var uidlCalls: Int = 0
     private(set) var retrieveCalls: [Int] = []
 
     func list() async throws -> [(index: Int, size: Int)] {
-        messages.map { (index: $0.key, size: $0.value.utf8.count) }.sorted { $0.index < $1.index }
+        let reportedSizes: [Int: Int] = sizes ?? messages.mapValues(\.utf8.count)
+        return reportedSizes.map { (index: $0.key, size: $0.value) }.sorted { $0.index < $1.index }
     }
 
     func uidl() async throws -> [Int: String] {

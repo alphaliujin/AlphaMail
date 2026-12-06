@@ -86,4 +86,33 @@ struct SendHandlerTests {
         }
         #expect(sender.value == "sender@example.com")
     }
+
+    // A reply that arrives after the server already reported an error fails the send, without crashing the app (#647).
+    @Test func channelRead_failsDone_whenServerRepliesAfterError() throws {
+        let email: Email = try Email(
+            sender: "sender@example.com",
+            recipients: ["recipient@example.com"],
+            body: try Body(part: Part(data: Data(), contentType: .text(.plain, .ascii)))
+        )
+        let server: Server = Server(
+            .none,
+            hostname: "smtp.example.com",
+            username: "user",
+            password: "pass",
+            port: 25
+        )
+        let channel: EmbeddedChannel = EmbeddedChannel()
+        let done: EventLoopPromise<Void> = channel.eventLoop.makePromise(of: Void.self)
+        try channel.pipeline.syncOperations.addHandler(SendHandler(email, recipient: nil, server: server, done: done))
+
+        try channel.writeInbound(Response.error("500 denied"))
+        try channel.writeInbound(Response.ok(250, "OK"))
+
+        do {
+            try done.futureResult.wait()
+            Issue.record("Expected the send to fail")
+        } catch let error as SMTPError {
+            #expect(error == .response("500 denied"))
+        }
+    }
 }

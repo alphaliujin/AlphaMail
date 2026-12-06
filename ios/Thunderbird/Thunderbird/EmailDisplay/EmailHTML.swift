@@ -6,8 +6,10 @@ import Foundation
 
 /// Wraps email HTML for display, blocking remote images and styles until the reader allows them.
 enum EmailHTML {
-    private static let policy: String =
-        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
+    private static let blockedPolicy: String =
+        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'"
+    private static let allowedPolicy: String =
+        "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' https: http:; font-src data: https: http:; form-action 'none'; base-uri 'none'"
 
     /// The HTML to load for a message body.
     ///
@@ -26,19 +28,33 @@ enum EmailHTML {
 
     /// The HTML to load in the web view.
     ///
+    /// The document is always rebuilt with a Content-Security-Policy in its own head, so a `<head>` inside a comment
+    /// or an attribute can't capture it.
+    ///
     /// - Parameters:
     ///   - html: The message body.
-    ///   - allowRemote: Whether remote images and styles may load. When `false`, a Content-Security-Policy is added
-    ///     and remote `src` and `background` URLs are removed.
-    /// - Returns: A complete HTML document. HTML without a `<head>` is wrapped in one.
+    ///   - allowRemote: Whether remote images and styles may load. When `false`, remote `src` and `background` URLs
+    ///     are removed as well.
+    /// - Returns: A complete HTML document.
     static func document(_ html: String, allowRemote: Bool) -> String {
-        guard !allowRemote else { return html }
-        let blocked: String = removingRemoteSources(from: html)
+        let body: String = allowRemote ? html : removingRemoteSources(from: html)
+        let policy: String = allowRemote ? allowedPolicy : blockedPolicy
         let meta: String = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">"
-        if let range: Range<String.Index> = blocked.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
-            return blocked.replacingCharacters(in: range.upperBound..<range.upperBound, with: meta)
+        return "<!DOCTYPE html><html><head>\(meta)</head><body>\(body)</body></html>"
+    }
+
+    /// Whether the HTML refers to a remote image, stylesheet, font or CSS `url()`, so the reader can offer to load it.
+    static func hasRemoteContent(_ html: String) -> Bool {
+        guard
+            let expression: NSRegularExpression = try? NSRegularExpression(
+                pattern:
+                    #"(?i)\b(?:src|background)\s*=\s*["']?\s*(?:https?:)?//|<link\b[^>]*\bhref\s*=\s*["']?\s*(?:https?:)?//|\burl\(\s*["']?\s*(?:https?:)?//"#
+            )
+        else {
+            return false
         }
-        return "<!DOCTYPE html><html><head>\(meta)</head><body>\(blocked)</body></html>"
+        let range: NSRange = NSRange(html.startIndex..<html.endIndex, in: html)
+        return expression.firstMatch(in: html, range: range) != nil
     }
 
     private static func removingRemoteSources(from html: String) -> String {
