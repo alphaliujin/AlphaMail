@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import Account
 import POP3
 
 /// The result of signing in to a POP3 server.
@@ -17,6 +16,28 @@ public enum POP3ProbeOutcome: Sendable {
 
 /// Probes POP3 servers for a usable port.
 public enum POP3Probe {
+    /// Checks that a POP3 server accepts a connection, without signing in.
+    ///
+    /// - Parameters:
+    ///   - hostname: The server's host name.
+    ///   - port: The port to try, such as 996 or 995.
+    /// - Returns: Whether the server accepted the connection and sent a greeting.
+    public static func canConnect(hostname: String, port: Int) async -> Bool {
+        let client: POP3Client = POP3Client(
+            POP3.Server(.tls, hostname: hostname, port: port),
+            connectTimeout: .seconds(10),
+            responseTimeout: .seconds(10)
+        )
+        do {
+            try await client.connect()
+        } catch {
+            client.disconnect()
+            return false
+        }
+        try? await client.quit()
+        return true
+    }
+
     /// Signs in to a POP3 server to check its port and credentials.
     ///
     /// - Parameters:

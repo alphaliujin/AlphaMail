@@ -139,4 +139,13 @@ struct ProviderPresetTests {
     @Test func domains_microsoft_listsOutlookAndHotmail() {
         #expect(ProviderPreset.microsoft.domains?.map(\.domain) == ["@outlook.com", "@hotmail.com"])
     }
+
+    @Test func defaultsToSavingIncomingPassword_isFalseForNSFOCUS() {
+        #expect(ProviderSetupView.defaultsToSavingIncomingPassword(for: .nsfocus) == false)
+    }
+
+    @Test func defaultsToSavingIncomingPassword_isTrueForOtherProviders() {
+        #expect(ProviderSetupView.defaultsToSavingIncomingPassword(for: .qq) == true)
+        #expect(ProviderSetupView.defaultsToSavingIncomingPassword(for: .gmail) == true)
+    }
 }

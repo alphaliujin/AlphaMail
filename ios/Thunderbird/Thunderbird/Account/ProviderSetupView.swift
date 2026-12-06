@@ -31,6 +31,12 @@ struct ProviderSetupView: View {
         self.provider = provider
         _isPresented = isPresented
         _selectedDomain = State(initialValue: provider.domains?.first?.domain ?? "")
+        _saveIncomingPassword = State(initialValue: Self.defaultsToSavingIncomingPassword(for: provider))
+    }
+
+    /// NSFOCUS external mail uses a separate incoming password that starts out unsaved.
+    static func defaultsToSavingIncomingPassword(for provider: ProviderPreset) -> Bool {
+        provider != .nsfocus
     }
 
     @Environment(AccountManager.self) private var accountManager
@@ -69,7 +75,7 @@ struct ProviderSetupView: View {
         return !provider.requiresOAuth && outgoingPassword.isEmpty
     }
 
-    /// Save the preset account, probing the NSFOCUS external incoming ports before dismissing.
+    /// Save the preset account, checking which NSFOCUS external port accepts a connection without signing in.
     private func save() async {
         guard !isDisabled else { return }
         isSaving = true
@@ -78,35 +84,13 @@ struct ProviderSetupView: View {
         var incomingPort: Int = 995
         var incomingPasswordToUse: String = incomingPassword
         if isNSFOCUS && !isInternalNSFOCUS {
-            let username: String = EmailAddress(address).local ?? address
-            let candidate: String = incomingPassword.isEmpty ? outgoingPassword : incomingPassword
-            async let preferredPort: POP3ProbeOutcome = POP3Probe.probe(
-                hostname: "mail.nsfocus.com",
-                port: 996,
-                username: username,
-                password: candidate
-            )
-            async let standardPort: POP3ProbeOutcome = POP3Probe.probe(
-                hostname: "mail.nsfocus.com",
-                port: 995,
-                username: username,
-                password: candidate
-            )
-            let (preferred, standard): (POP3ProbeOutcome, POP3ProbeOutcome) = await (preferredPort, standardPort)
-            switch (preferred, standard) {
-            case (.success, _):
-                incomingPort = 996
-            case (_, .success):
-                incomingPort = 995
-            case (.authenticationFailed, _), (_, .authenticationFailed):
-                errorMessage = NSLocalizedString("provider_setup_failed_auth", comment: "")
-                return
-            default:
-                errorMessage = NSLocalizedString("provider_setup_failed", comment: "")
-                return
-            }
-            incomingPasswordToUse = candidate
+            async let preferredPort: Bool = POP3Probe.canConnect(hostname: "mail.nsfocus.com", port: 996)
+            async let standardPort: Bool = POP3Probe.canConnect(hostname: "mail.nsfocus.com", port: 995)
+            let (preferred, _): (Bool, Bool) = await (preferredPort, standardPort)
+            incomingPort = preferred ? 996 : 995
+            incomingPasswordToUse = incomingPassword.isEmpty ? outgoingPassword : incomingPassword
         }
+        let savesIncoming: Bool = isInternalNSFOCUS ? true : saveIncomingPassword
         guard
             let account: Account = provider.makeAccount(
                 email: address,
@@ -115,7 +99,7 @@ struct ProviderSetupView: View {
                 outgoingPassword: outgoingPassword,
                 incomingPort: incomingPort,
                 deletePolicy: retention == .forever ? .never : .after(days: retentionDays),
-                savesIncomingPassword: saveIncomingPassword
+                savesIncomingPassword: savesIncoming
             )
         else {
             return

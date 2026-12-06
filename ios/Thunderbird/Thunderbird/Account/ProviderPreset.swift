@@ -151,7 +151,7 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
     ///   - incomingPassword: Password for the incoming server. NSFOCUS external mail can use a different one from
     ///     the outgoing password; empty means use the outgoing password.
     ///   - outgoingPassword: Password for the outgoing server. Ignored for providers that sign in with OAuth2.
-    ///   - incomingPort: Port for the incoming server. The NSFOCUS external preset probes 996 before 995.
+    ///   - incomingPort: Port for the incoming server. The NSFOCUS external preset checks 996 before 995 without signing in.
     /// - Returns: The configured account.
     func makeAccount(
         email: String,
