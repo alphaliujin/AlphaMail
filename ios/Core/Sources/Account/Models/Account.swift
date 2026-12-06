@@ -699,6 +699,9 @@ extension Account {
 extension Account {
     /// Fetch every mailbox on the account's incoming server.
     ///
+    /// A POP3 account's folders are known without a connection, so its INBOX and local Sent and Drafts folders are
+    /// returned without contacting the server or asking for a password.
+    ///
     /// - Parameter previous: Mailboxes from an earlier fetch. An IMAP mailbox with the same name keeps its `id`,
     ///   because IMAP has no stable mailbox identifiers of its own.
     /// - Throws: An error if connecting, signing in or listing fails.
@@ -714,9 +717,7 @@ extension Account {
             let client: JMAPClient = try await jmapClient
             return try await client.mailboxes().map { Mailbox($0) }
         case .pop3:
-            let client: POP3Client = try await pop3Client
-            let stat: (count: Int, size: Int) = try await client.stat()
-            return [Mailbox("INBOX", role: .inbox, totalEmails: stat.count, id: "INBOX")] + Self.localMailboxes()
+            return [Mailbox("INBOX", role: .inbox, id: "INBOX")] + Self.localMailboxes()
         }
     }
 
