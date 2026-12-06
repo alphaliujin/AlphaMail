@@ -19,6 +19,9 @@ extension MailSync {
     /// Called when a body-only cached message is opened (design §5.4 step 2). The cached body keeps serving until the
     /// fetch succeeds; a failed fetch returns `nil` and leaves the cache unchanged, so the caller keeps showing the
     /// cached body.
+    ///
+    /// The upgrade runs on the engine's dedicated connection, so it waits for an in-flight sync's command sequence to
+    /// finish instead of interleaving its SELECT with the sync's mailbox-scoped fetches.
     public func upgradeContent(for email: Email) async -> Email? {
         guard let client: any SyncIMAPClient = imapClient else {
             return nil
@@ -29,6 +32,8 @@ extension MailSync {
         guard (try? await store.contentState(for: email)) == .body else {
             return nil
         }
+        await acquireConnection()
+        defer { releaseConnection() }
         do {
             guard try await select(mailboxName, for: email) else {
                 return nil

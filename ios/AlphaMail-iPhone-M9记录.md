@@ -62,6 +62,7 @@
 - `a4479debbd` Sync: discard a deleted account's sync engine and connection
 - `eae4a8fa8d` Sync: verify and document full offline sync（含第 3 节验收修复与本记录）
 - （终审修复，第 4 节）Sync: 升级按需附件并过滤 `\Noselect` / Sync: 全邮箱同步触发与设置同步范围说明 / Sync: 更新离线同步终审文档
+- （复评修复，第 4.1 节）Sync: 内容升级与在途同步共用连接互斥
 
 ## 3. 验收修复（任务 12）
 
@@ -86,7 +87,7 @@
 
 ## 4. 终审修复（final review，单轮，2026-12-06）
 
-整支评审发现 8 处问题，本轮全部修复（提交见第 2 节末尾）：
+整支评审发现 8 处问题，本轮全部修复（提交见第 2 节末尾）；随后的复评又指出 1 处共享连接竞争，在 4.1 节修复：
 
 1. **超 30 天附件在线不可达**（规格偏差）：打开仅正文缓存邮件时按 §5.4 第 2 步升级——先返回本地正文，同步连接并行拉 `.complete` 升级为 `.eml`。新增 `MailSync.upgradeContent(for:)`（拉取失败返回 `nil` 保留缓存正文，不向调用方抛错）；阅读页 `ReadEmailView.refresh` 在渲染缓存正文后触发升级，成功即重渲染真实附件行；`UncachedAttachmentRow` 改为可点击，点按重试升级。测试：`MailContentBackfillTests.upgrade_bodyOnlyContent_fetchesCompleteAndPersists`（contentState 2）、`upgrade_fetchFailure_keepsBodyOnlyCache`、`upgrade_completeOrMetadataContent_isNoop`；`MailboxSyncModelTests.model_upgradeCachedContent_fetchesCompleteMessage`（模型层接线）
 2. **全邮箱同步未接线**：唯一生产触发点是 `MailboxSyncModel.load` → `sync(mailboxes: [mailbox])`。现改为每次列表加载 / 回到前台 / 下拉刷新 / 定时刷新触发 `SyncMailboxes.defaultSelection`（`LIST` 全部可选中邮箱，排除 Trash / Junk / `\Noselect`，含 All Mail）；LIST 失败退化为当前邮箱；当前查看的邮箱在默认集合之外（如 Trash）时一并同步，保持列表可用。单飞合并、事件与通知语义不变：首次同步静默、仅收件箱在完成时交给 `NewMailNotifier`、非收件箱不通知。测试：`MailboxSyncModelTests.model_load_syncsDefaultMailboxSelection`、`model_load_nonInboxMailbox_doesNotNotify`、`model_load_mailboxOutsideDefaultSelection_stillSyncs`
@@ -97,14 +98,23 @@
 7. **设置同步范围说明**：账户偏好「离线邮件」区新增 `offline_sync_range`（全部历史同步离线可读；最近 30 天附件自动下载，更早附件打开时按需下载），en / zh-Hans 键值对齐
 8. **冗余注释**：删除 `Account.search(_:in:)` 内重复 doc 的注释行
 
+### 4.1 复评修复：`upgradeContent` 与在途同步的共享连接竞争
+
+复评指出：`upgradeContent` 作为新的连接入口无 `isSyncing` 守卫，其 SELECT 可能落在同步的 SELECT 与随后的 `searchAll`/`fetchHeaders`/`fetchFlags`（均依赖当前选中邮箱、不再重选）之间，导致 A 邮箱读到 B 的 UID 集合——本地行被删、B 的头部/旗标写入 A，静默且自愈的错误。修复（提交 `Sync: serialize content upgrades with in-flight syncs`）：
+
+- `MailSync` 新增连接闸（`acquireConnection` / `releaseConnection`，续延传递式互斥）：`sync(mailboxes:)`、`syncPOP3()`、`upgradeContent(for:)` 三个入口的整段命令序列持闸互斥；`backfillContent` 仅在 `sync` 持闸期间被调用。触发器在同步运行中仍按原语义合并返回，不受闸影响
+- `upgradeContent` 在持闸前先做本地状态检查（无网络请求），等待在途同步完成后才使用连接——阅读页先渲染缓存正文，等待不可见（仅附件出现稍晚），不增加第三条连接（每账户仍为 UI + 同步两条）
+- 回归测试 `MailContentBackfillTests.upgrade_waitsForInFlightSyncBeforeUsingConnection`：假客户端在 `select("INBOX")` 内挂起（闸门续延），两邮箱汇报不同 UID 集合；未修复时该测试确定性失败（升级的 SELECT 抢先落位、`completeRequests` 非空、INBOX 行被写入 Archive 的 UID），修复后升级的命令序列在同步完成前不开始
+- 验证：聚焦套件 68/7 全过；Core 全量 190/38（纯跑仅既有环境失败 + 4 已知问题；`XCTestSessionIdentifier=check` 全过 exit 0）；App 88/15 `TEST SUCCEEDED`；`swift format lint` 0 警告（`ios/artifacts/racefix-*.log`）
+
 ## 5. 测试与验证
 
 ### 单元测试
 
-- Core：`swift test --package-path Core --skip POP3GreetingHandlerTests` 共 **189 条测试 / 38 套件**；仅既有环境失败（`FileManagerTests.documents` ×2、`ProcessInfoTests.isTestEnvironment`、`URLTests`，纯 `swift test` 无 `XCTestSessionIdentifier`）与 4 条 `KnownIssueTests` 已知问题，无新增失败（`artifacts/fixwave-core-full.log`）
-- `XCTestSessionIdentifier=check` 下重跑：**189 条测试 / 38 套件全部通过**（4 条已知问题除外，exit 0）（`artifacts/fixwave-core-check.log`）
-- App：iPhone 18 Pro iOS 27.0 模拟器（`0AB4147E-4708-4CDA-9490-984F2FDCBC29`）全量 `xcodebuild test`：**88 个测试 / 15 套件全部通过**，`TEST SUCCEEDED`（`artifacts/fixwave-apptests.log`）
-- `swift format lint --recursive Core/Sources Thunderbird/Thunderbird`：0 警告（`artifacts/fixwave-format.log`）
+- Core：`swift test --package-path Core --skip POP3GreetingHandlerTests` 共 **190 条测试 / 38 套件**；仅既有环境失败（`FileManagerTests.documents` ×2、`ProcessInfoTests.isTestEnvironment`、`URLTests`，纯 `swift test` 无 `XCTestSessionIdentifier`）与 4 条 `KnownIssueTests` 已知问题，无新增失败（`artifacts/fixwave-core-full.log`、`artifacts/racefix-core-full.log`）
+- `XCTestSessionIdentifier=check` 下重跑：**190 条测试 / 38 套件全部通过**（4 条已知问题除外，exit 0）（`artifacts/fixwave-core-check.log`、`artifacts/racefix-core-check.log`）
+- App：iPhone 18 Pro iOS 27.0 模拟器（`0AB4147E-4708-4CDA-9490-984F2FDCBC29`）全量 `xcodebuild test`：**88 个测试 / 15 套件全部通过**，`TEST SUCCEEDED`（`artifacts/fixwave-apptests.log`、`artifacts/racefix-apptests.log`）
+- `swift format lint --recursive Core/Sources Thunderbird/Thunderbird`：0 警告（`artifacts/fixwave-format.log`、`artifacts/racefix-format.log`）
 
 ### 端到端验收（GreenMail + idb，2026-12-06）
 

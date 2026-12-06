@@ -549,6 +549,55 @@ struct MailContentBackfillTests {
         #expect(client.selectedMailboxes.isEmpty)
     }
 
+    @Test func upgrade_waitsForInFlightSyncBeforeUsingConnection() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let archive: Mailbox = Mailbox("Archive", role: .archive)
+        let email: Email = Email(
+            received: Date(timeIntervalSinceNow: -60 * 86_400),
+            messageID: ["<race@example.com>"],
+            subject: "Race",
+            uid: UID(1),
+            mailboxName: "Archive"
+        )
+        try await store.insert([email], in: archive)
+        try await store.saveBody(html: nil, text: "cached body", for: email)
+        let client: FakeSyncIMAPClient = FakeSyncIMAPClient(
+            status: MailboxSyncStatus(uidValidity: UIDValidity(1), uidNext: nil, highestModSeq: nil)
+        )
+        // The mailboxes report different UID sets: if the upgrade's SELECT of Archive lands between the sync's SELECT
+        // of INBOX and its SEARCH, the sync would read Archive's UIDs and store them into INBOX.
+        client.uidsByMailbox = ["INBOX": [UID(1)], "Archive": [UID(99)]]
+        client.rawMessages[UID(1)] = Data("Subject: Race\r\n\r\ncomplete race body".utf8)
+        let gate: SelectGate = SelectGate()
+        client.gatedSelectMailbox = "INBOX"
+        client.selectGate = gate
+        let sync: MailSync = MailSync(accountID: UUID(), store: store, client: client)
+
+        let syncTask: Task<Void, Never> = Task {
+            await sync.sync(mailboxes: [inbox])
+        }
+        await gate.waitUntilStarted()
+        let upgradeTask: Task<Email?, Never> = Task {
+            await sync.upgradeContent(for: email)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        // The upgrade's command sequence must not begin while the sync's is mid-flight.
+        #expect(client.selectedMailboxes == ["INBOX"])
+        #expect(client.completeRequests.isEmpty)
+
+        await gate.open()
+        await syncTask.value
+        let upgraded: Email? = await upgradeTask.value
+
+        #expect(try await store.localUIDs(in: inbox) == [UID(1)])
+        #expect(try await store.localUIDs(in: archive) == [UID(1)])
+        #expect(upgraded?.body?.text == "complete race body")
+        #expect(try await store.contentState(for: email) == .complete)
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }
@@ -590,17 +639,55 @@ struct MailContentBackfillTests {
 
 private struct FakeClientError: Error {}
 
+private actor SelectGate {
+    private var started: Bool = false
+    private var opened: Bool = false
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var openWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        started = true
+        for waiter in startWaiters {
+            waiter.resume()
+        }
+        startWaiters.removeAll()
+        guard !opened else {
+            return
+        }
+        await withCheckedContinuation { openWaiters.append($0) }
+    }
+
+    func waitUntilStarted() async {
+        guard !started else {
+            return
+        }
+        await withCheckedContinuation { startWaiters.append($0) }
+    }
+
+    func open() {
+        opened = true
+        for waiter in openWaiters {
+            waiter.resume()
+        }
+        openWaiters.removeAll()
+    }
+}
+
 private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
     let status: MailboxSyncStatus
     var uids: [UID] = []
+    var uidsByMailbox: [String: [UID]] = [:]
     var rawMessages: [UID: Data] = [:]
     var structures: [UID: BodyStructure] = [:]
     var sections: [UID: [SectionSpecifier: Data]] = [:]
     var completeErrors: [UID: any Error] = [:]
     var structureErrors: [UID: any Error] = [:]
     var sectionsErrors: [UID: any Error] = [:]
+    var gatedSelectMailbox: String?
+    var selectGate: SelectGate?
 
     private(set) var selectedMailboxes: [String] = []
+    private(set) var currentSelection: String?
     private(set) var completeRequests: [UID] = []
     private(set) var structureRequests: [UID] = []
     private(set) var sectionRequests: [(uid: UID, sections: [SectionSpecifier])] = []
@@ -611,15 +698,29 @@ private final class FakeSyncIMAPClient: SyncIMAPClient, @unchecked Sendable {
 
     func select(mailbox: String) async throws -> MailboxSyncStatus {
         selectedMailboxes.append(mailbox)
+        currentSelection = mailbox
+        if mailbox == gatedSelectMailbox {
+            await selectGate?.enter()
+        }
         return status
     }
 
     func searchAll() async throws -> [UID] {
-        uids
+        if let currentSelection, let uids: [UID] = uidsByMailbox[currentSelection] {
+            return uids
+        }
+        return uids
     }
 
     func fetchHeaders(uids: [UID]) async throws -> [Email] {
-        []
+        uids.sorted().map { uid in
+            Email(
+                subject: "Message \(uid.rawValue)",
+                uid: uid,
+                mailboxName: currentSelection,
+                uidValidity: status.uidValidity
+            )
+        }
     }
 
     func fetchFlags(changedSince: UInt64?) async throws -> [(uid: UID, flags: Set<Flag>)] {

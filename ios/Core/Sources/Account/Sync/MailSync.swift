@@ -77,6 +77,8 @@ public actor MailSync {
     private var isSyncing: Bool = false
     private var queuedMailboxes: [Mailbox] = []
     private var queuedNames: Set<String> = []
+    private var connectionBusy: Bool = false
+    private var connectionWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(accountID: UUID, store: MailStore, client: any SyncIMAPClient) {
         self.accountID = accountID
@@ -128,8 +130,16 @@ public actor MailSync {
         guard !isSyncing else {
             return
         }
+        await acquireConnection()
+        guard !isSyncing else {
+            releaseConnection()
+            return
+        }
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            releaseConnection()
+        }
 
         var failures: [String] = []
         while true {
@@ -162,8 +172,16 @@ public actor MailSync {
         guard !isSyncing else {
             return
         }
+        await acquireConnection()
+        guard !isSyncing else {
+            releaseConnection()
+            return
+        }
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            releaseConnection()
+        }
 
         emit(.mailboxStarted(Self.pop3MailboxName))
         do {
@@ -174,6 +192,28 @@ public actor MailSync {
         }
         emit(.mailboxFinished(Self.pop3MailboxName))
         emit(.completed)
+    }
+
+    /// Suspend until the engine's dedicated connection is free for a new command sequence.
+    ///
+    /// A sequence selects a mailbox and then runs mailbox-scoped fetches, spanning several awaits. Actor isolation
+    /// alone can't stop a second sequence's SELECT from landing between another sequence's SELECT and its fetches,
+    /// so every entry point that runs a sequence on the shared connection holds this gate across it.
+    func acquireConnection() async {
+        guard connectionBusy else {
+            connectionBusy = true
+            return
+        }
+        await withCheckedContinuation { connectionWaiters.append($0) }
+    }
+
+    /// Hand the connection to the next waiter, or mark it free.
+    func releaseConnection() {
+        guard !connectionWaiters.isEmpty else {
+            connectionBusy = false
+            return
+        }
+        connectionWaiters.removeFirst().resume()
     }
 
     private func syncQueued(into failures: inout [String]) async {
