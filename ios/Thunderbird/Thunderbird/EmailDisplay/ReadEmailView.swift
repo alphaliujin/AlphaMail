@@ -41,7 +41,6 @@ struct ReadEmailView: View {
     @State private var email: Email?
     @State private var mailboxes: [Mailbox] = []
     @State private var error: Error?
-    @State private var allowRemoteContent: Bool = false
     private let tempEmail: TempEmail?
 
     private var account: Account? {
@@ -160,16 +159,13 @@ struct ReadEmailView: View {
                         .padding()
                         Divider()
                     }
-                    if !allowRemoteContent,
-                        email.body?.html(.none)?.localizedCaseInsensitiveContains("http") == true
-                    {
-                        Button("show_remote_content_button") {
-                            allowRemoteContent = true
-                        }
-                        .padding()
-                        Divider()
-                    }
-                    WebView(htmlString: EmailHTML.document(email.body?.html() ?? "", allowRemote: allowRemoteContent))
+                    WebView(
+                        htmlString: EmailHTML.document(
+                            html: email.body?.html(),
+                            text: email.body?.text,
+                            allowRemote: true
+                        )
+                    )
                 }
                 .toolbar { realEmailToolbar(email) }
                 .task {
@@ -349,7 +345,7 @@ struct ReadEmailView: View {
             if availability.canMove {
                 Menu {
                     ForEach(mailboxes.filter({ $0.name != email.mailboxName }), id: \.id) { mailbox in
-                        Button(mailbox.name) {
+                        Button(mailbox.displayName) {
                             Task { await move(email, to: mailbox) }
                         }
                     }

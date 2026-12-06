@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import CoreFoundation
+import Foundation
+
 /// The name of a character encoding, described in [RFC 2045](https://www.rfc-editor.org/rfc/rfc2045#section-2.2).
 ///
 /// A text ``ContentType`` carries one in its `charset` parameter. The name is stored in uppercase and isn't checked
@@ -43,4 +46,16 @@ extension CharacterSet {
     public static var iso8859: Self { try! Self("ISO-8859-1") }
     /// UTF-8.
     public static var utf8: Self { try! Self("UTF-8") }
+
+    /// The Foundation encoding for this charset name, or `nil` when Foundation doesn't know the name.
+    ///
+    /// Foundation's IANA registry covers the charsets mail uses, including the GB2312 family, Big5 and the Windows code
+    /// pages.
+    public var encoding: String.Encoding? {
+        let cfEncoding: CFStringEncoding = CFStringConvertIANACharSetNameToEncoding(rawValue as CFString)
+        guard cfEncoding != kCFStringEncodingInvalidId else {
+            return nil
+        }
+        return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cfEncoding))
+    }
 }

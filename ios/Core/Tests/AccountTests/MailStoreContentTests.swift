@@ -279,6 +279,114 @@ struct MailStoreContentTests {
         #expect(try await store.contentsNeedingBackfill(limit: 10).count == 2)
     }
 
+    @Test func content_refreshesHeadersStoredBeforeCharsetSupport() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let stale: Email = Email(
+            from: [EmailAddress("postmaster@eqmail.com", label: "=?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?=")],
+            received: Date(timeIntervalSince1970: 1_796_587_200),
+            messageID: ["<gb2312@example.com>"],
+            subject: "=?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?=(2026-12-06 12:00:00 +0800)",
+            uid: UID(1),
+            mailboxName: "INBOX"
+        )
+        let raw: String = [
+            "From: =?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?= <postmaster@eqmail.com>",
+            "To: recipient@example.com",
+            "Subject: =?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?=(2026-12-06 12:00:00 +0800)",
+            "Date: Sun, 06 Dec 2026 12:00:00 +0800",
+            "Message-ID: <gb2312@example.com>",
+            "Content-Type: text/html; charset=\"GB2312\"",
+            "Content-Transfer-Encoding: base64",
+            "",
+            "PHA+w7/I1bj0wOvTyrz+1arSqjwvcD4=",
+            ""
+        ].joined(separator: "\r\n")
+
+        try await store.insert([stale], in: inbox)
+        try await store.saveRawMessage(Data(raw.utf8), for: stale)
+
+        try await store.refreshStoredHeaders()
+
+        let messages: [Email] = try await store.messages(in: inbox)
+        #expect(messages.count == 1)
+        #expect(messages.first?.subject == "每日隔离邮件摘要(2026-12-06 12:00:00 +0800)")
+        #expect(messages.first?.from.first?.addresses.first?.label == "每日隔离邮件摘要")
+        #expect(try await store.search("每日隔离", in: inbox).count == 1)
+    }
+
+    @Test func content_refreshesSubjectStoredEmpty() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let stale: Email = Email(
+            from: [EmailAddress("est-shouquan@esafenet.com")],
+            received: Date(timeIntervalSince1970: 1_796_087_410),
+            messageID: ["<8bit@example.com>"],
+            subject: "",
+            uid: UID(2),
+            mailboxName: "INBOX"
+        )
+        let raw: String = [
+            "From: est-shouquan@esafenet.com",
+            "To: recipient@example.com",
+            "Subject: ",
+            " =?utf-8?b?W+aOiOadg+ezu+e7n13llK7liY3mtYvor5Xoh6rliqjljJbnlLPor7fml6Xlv5c=?=",
+            "Date: Tue, 01 Dec 2026 09:30:10 +0800",
+            "Message-ID: <8bit@example.com>",
+            "Content-Type: text/plain; charset=\"utf-8\"",
+            "Content-Transfer-Encoding: 8bit",
+            "",
+            "你好",
+            ""
+        ].joined(separator: "\r\n")
+
+        try await store.insert([stale], in: inbox)
+        try await store.saveRawMessage(Data(raw.utf8), for: stale)
+
+        try await store.refreshStoredHeaders()
+
+        let messages: [Email] = try await store.messages(in: inbox)
+        #expect(messages.first?.subject == "[授权系统]售前测试自动化申请日志")
+    }
+
+    @Test func content_refreshesSubjectsTruncatedByOlderBuilds() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let stale: Email = Email(
+            from: [EmailAddress("ct_rsv@biz.ctrip.com")],
+            received: Date(timeIntervalSince1970: 1_796_087_410),
+            messageID: ["<split@example.com>"],
+            subject: "机票成交",
+            uid: UID(3),
+            mailboxName: "INBOX"
+        )
+        let raw: String = [
+            "From: ct_rsv@biz.ctrip.com",
+            "Subject: =?utf-8?B?5oKo5pyJ5LiA5p2h5paw5rWB56iL5pS25paHOumUgOWUrumh?=",
+            " =?utf-8?B?ueebrua1i+ivleeUs+ivtyAtIDQzOTgyMg==?=",
+            "Date: Wed, 25 Nov 2026 20:19:46 +0800",
+            "Message-ID: <split@example.com>",
+            "Content-Type: text/plain; charset=\"utf-8\"",
+            "",
+            "你好",
+            ""
+        ].joined(separator: "\r\n")
+
+        try await store.insert([stale], in: inbox)
+        try await store.saveRawMessage(Data(raw.utf8), for: stale)
+
+        try await store.refreshStoredHeaders()
+
+        let messages: [Email] = try await store.messages(in: inbox)
+        #expect(messages.first?.subject == "您有一条新流程收文:销售项目测试申请 - 439822")
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }

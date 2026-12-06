@@ -74,6 +74,8 @@
 "close_button" = "Close";
 "all_remote_feature_flags" = "Allow remote feature flags";
 "inbox_header" = "Inbox";
+"receive_button" = "Receive";
+"cc_bcc_button" = "Cc/Bcc";
 "mailbox_empty" = "No messages";
 "search_prompt" = "Search Mail";
 "search_no_results" = "No Results";

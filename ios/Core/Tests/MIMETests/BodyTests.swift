@@ -98,6 +98,13 @@ extension BodyTests {
         #expect(try Body(try .mock(uuid)).isEmpty == false)
         #expect(Body.empty.isEmpty == true)
     }
+
+    @Test func isEmpty_nonASCIIBody() throws {
+        let body: Body = try Body(
+            part: Part(data: "你好".data(using: .utf8)!, contentType: .text(.plain, .utf8))
+        )
+        #expect(!body.isEmpty)
+    }
 }
 
 private extension Data {

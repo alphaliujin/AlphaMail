@@ -67,6 +67,8 @@
 "close_button" = "Close";
 "all_remote_feature_flags" = "Allow remote feature flags";
 "inbox_header" = "Inbox";
+"receive_button" = "Receive";
+"cc_bcc_button" = "Cc/Bcc";
 "sort_button" = "Sort";
 "has_attachments_sort_button" = "Attachments";
 "date_sort_button" = "Date";

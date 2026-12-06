@@ -30,6 +30,11 @@ struct MailboxDropdownRowView: View {
     @Environment(FolderManager.self) private var folderManager: FolderManager
     @State private var isExpanded: Bool = false
 
+    /// The folder's name, localized for the standard folders.
+    private var displayName: String {
+        folder.mailbox?.displayName ?? folder.name ?? ""
+    }
+
     var body: some View {
         if folder.subfolders.count > 0 {
             DisclosureGroup(isExpanded: $isExpanded) {
@@ -39,7 +44,7 @@ struct MailboxDropdownRowView: View {
             } label: {
                 HStack {
                     (iconSwitcher(folderName: folder.name ?? "", tinted: tempHasNew)).frame(width: 24, height: 24)
-                    Text(folder.name ?? "")
+                    Text(displayName)
                         .foregroundStyle(.black)
                     Spacer()
                     if (!isExpanded && folder.aggregatedUnreadCount() > 0) {
@@ -51,7 +56,7 @@ struct MailboxDropdownRowView: View {
         } else {
             HStack {
                 (iconSwitcher(folderName: folder.name ?? "", tinted: tempHasNew)).frame(width: 24, height: 24)
-                Text(folder.name ?? "")
+                Text(displayName)
                     .foregroundStyle(.black)
                 Spacer()
                 if (folder.unreadEmails ?? 0) > 0 {

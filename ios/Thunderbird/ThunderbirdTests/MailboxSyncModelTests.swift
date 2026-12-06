@@ -16,7 +16,7 @@ struct MailboxSyncModelTests {
         let fixture: Fixture = try Fixture(uids: [UID(1)])
         defer { fixture.cleanUp() }
 
-        await fixture.model.load(mailbox: fixture.inbox, account: fixture.account)
+        await fixture.model.receive(mailbox: fixture.inbox, account: fixture.account)
 
         #expect(try await fixture.store.localUIDs(in: fixture.inbox) == [UID(1)])
         #expect(fixture.model.emails.map(\.uid) == [UID(1)])
@@ -27,20 +27,33 @@ struct MailboxSyncModelTests {
         #expect(fixture.notifications.delivered.isEmpty)
     }
 
+    @Test func model_load_showsStoreWithoutReceiving() async throws {
+        let fixture: Fixture = try Fixture(uids: [UID(1)])
+        defer { fixture.cleanUp() }
+        try await fixture.store.insert([Email(subject: "Stored", uid: UID(2), mailboxName: "INBOX")], in: fixture.inbox)
+
+        await fixture.model.load(mailbox: fixture.inbox, account: fixture.account)
+
+        #expect(fixture.model.emails.map(\.uid) == [UID(2)])
+        #expect(fixture.client.selectCount == 0)
+        #expect(fixture.notifications.observations.isEmpty)
+        #expect(!fixture.model.needsIncomingPassword)
+    }
+
     @Test func model_incrementalSync_notifiesNewMail() async throws {
         let fixture: Fixture = try Fixture(uids: [UID(1)])
         defer { fixture.cleanUp() }
-        await fixture.model.load(mailbox: fixture.inbox, account: fixture.account)
+        await fixture.model.receive(mailbox: fixture.inbox, account: fixture.account)
 
         fixture.client.uids = [UID(1), UID(2)]
-        await fixture.model.load(mailbox: fixture.inbox, account: fixture.account)
+        await fixture.model.receive(mailbox: fixture.inbox, account: fixture.account)
 
         #expect(fixture.model.emails.map(\.uid) == [UID(2), UID(1)])
         #expect(fixture.notifications.observations.count == 2)
         #expect(fixture.notifications.delivered.map(\.subject) == ["Message 2"])
     }
 
-    @Test func model_concurrentLoads_createOneSync() async throws {
+    @Test func model_concurrentReceives_createOneSync() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let account: Account = Account("me@example.com")
@@ -59,9 +72,9 @@ struct MailboxSyncModelTests {
             }
         )
 
-        let first: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        let first: Task<Void, Never> = Task { await model.receive(mailbox: inbox, account: account) }
         await Self.waitUntil { await calls.value == 1 }
-        let second: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        let second: Task<Void, Never> = Task { await model.receive(mailbox: inbox, account: account) }
         try await Task.sleep(for: .milliseconds(50))
         await gate.open()
         await first.value
@@ -92,14 +105,14 @@ struct MailboxSyncModelTests {
             syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) }
         )
 
-        let load: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
+        let receive: Task<Void, Never> = Task { await model.receive(mailbox: inbox, account: account) }
         await Self.waitUntil { client.selectCount == 1 }
         #expect(storeCalls.withLock { $0 } == 1)
 
         AccountManager().delete(account)
         await Self.waitUntil { client.isDisconnected }
         await client.gate?.open()
-        await load.value
+        await receive.value
 
         #expect(client.isDisconnected)
         #expect(storeCalls.withLock { $0 } == 1)
@@ -107,7 +120,7 @@ struct MailboxSyncModelTests {
         #expect(model.progress == nil)
         #expect(model.syncError == nil)
 
-        await model.load(mailbox: inbox, account: account)
+        await model.receive(mailbox: inbox, account: account)
         #expect(storeCalls.withLock { $0 } == 1)
     }
 
@@ -128,12 +141,17 @@ struct MailboxSyncModelTests {
             syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) }
         )
 
-        let load: Task<Void, Never> = Task { await model.load(mailbox: inbox, account: account) }
-        await Self.waitUntil { model.isShowingCachedMail }
+        await model.load(mailbox: inbox, account: account)
+        #expect(model.isShowingCachedMail)
+        #expect(model.emails.map(\.subject) == ["Legacy"])
+
+        let receive: Task<Void, Never> = Task { await model.receive(mailbox: inbox, account: account) }
+        await Self.waitUntil { client.selectCount == 1 }
+        #expect(model.isShowingCachedMail)
         #expect(model.emails.map(\.subject) == ["Legacy"])
 
         await client.gate?.open()
-        await load.value
+        await receive.value
 
         #expect(!model.isShowingCachedMail)
         #expect(model.emails.map(\.uid) == [UID(2)])
@@ -198,7 +216,7 @@ struct MailboxSyncModelTests {
         #expect(flags?.contains(.flagged) == true)
     }
 
-    @Test func model_load_syncsDefaultMailboxSelection() async throws {
+    @Test func model_receive_syncsDefaultMailboxSelection() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let account: Account = Account("me@example.com")
@@ -223,7 +241,7 @@ struct MailboxSyncModelTests {
             mailboxes: { _ in listed }
         )
 
-        await model.load(mailbox: inbox, account: account)
+        await model.receive(mailbox: inbox, account: account)
 
         #expect(Array(client.selectedMailboxes.prefix(3)) == ["INBOX", "All Mail", "Archive"])
         #expect(Set(client.selectedMailboxes) == Set(["INBOX", "All Mail", "Archive"]))
@@ -236,7 +254,7 @@ struct MailboxSyncModelTests {
         #expect(notifications.delivered.isEmpty)
     }
 
-    @Test func model_load_nonInboxMailbox_doesNotNotify() async throws {
+    @Test func model_receive_nonInboxMailbox_doesNotNotify() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let account: Account = Account("me@example.com")
@@ -253,13 +271,13 @@ struct MailboxSyncModelTests {
             mailboxes: { _ in [archive] }
         )
 
-        await model.load(mailbox: archive, account: account)
+        await model.receive(mailbox: archive, account: account)
 
         #expect(notifications.observations.isEmpty)
         #expect(model.emails.map(\.uid) == [UID(1)])
     }
 
-    @Test func model_load_mailboxOutsideDefaultSelection_stillSyncs() async throws {
+    @Test func model_receive_mailboxOutsideDefaultSelection_stillSyncs() async throws {
         let directory: URL = Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let account: Account = Account("me@example.com")
@@ -274,7 +292,7 @@ struct MailboxSyncModelTests {
             mailboxes: { _ in [inbox, trash] }
         )
 
-        await model.load(mailbox: trash, account: account)
+        await model.receive(mailbox: trash, account: account)
 
         #expect(Array(client.selectedMailboxes.prefix(2)) == ["INBOX", "Trash"])
         #expect(Set(client.selectedMailboxes) == Set(["INBOX", "Trash"]))
@@ -339,6 +357,10 @@ struct MailboxSyncModelTests {
         )
 
         await model.load(mailbox: inbox, account: account)
+        #expect(!model.needsIncomingPassword)
+        #expect(await calls.value == 0)
+
+        await model.receive(mailbox: inbox, account: account)
 
         #expect(model.needsIncomingPassword)
         #expect(await calls.value == 0)
@@ -372,6 +394,9 @@ struct MailboxSyncModelTests {
         )
 
         await model.load(mailbox: inbox, account: account)
+        #expect(!model.needsIncomingPassword)
+
+        await model.receive(mailbox: inbox, account: account)
         #expect(model.needsIncomingPassword)
 
         await model.submitIncomingPassword("incoming-secret")

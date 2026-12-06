@@ -13,7 +13,9 @@ struct ComposeView: View {
     ///   - email: Existing message to reply to or forward. Its subject and addresses prefill the draft.
     ///   - deletingDraft: A draft opened for editing; it's removed after the message is sent.
     init(email: Email? = nil, deletingDraft: Email? = nil) {
-        _draft = State(initialValue: ComposeDraft(email))
+        let draft: ComposeDraft = ComposeDraft(email)
+        _draft = State(initialValue: draft)
+        _showsCcBcc = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
         _draftUID = State(initialValue: deletingDraft?.uid)
         self.deletingDraft = deletingDraft
     }
@@ -21,6 +23,7 @@ struct ComposeView: View {
     @Environment(AccountManager.self) private var accountManager
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ComposeDraft
+    @State private var showsCcBcc: Bool
     @State private var richText: RichTextController = RichTextController()
     @State private var isSending: Bool = false
     @State private var isSavingDraft: Bool = false
@@ -131,8 +134,15 @@ struct ComposeView: View {
                     }
                 }
                 MultiAddressBar("to_header", $draft.to)
-                MultiAddressBar("cc_header", $draft.cc)
-                MultiAddressBar("bcc_header", $draft.bcc)
+                if showsCcBcc {
+                    MultiAddressBar("cc_header", $draft.cc)
+                    MultiAddressBar("bcc_header", $draft.bcc)
+                } else {
+                    Button("cc_bcc_button") {
+                        showsCcBcc = true
+                    }
+                    .font(.footnote)
+                }
                 TextField("subject_header", text: $draft.subject)
             }
             Section {

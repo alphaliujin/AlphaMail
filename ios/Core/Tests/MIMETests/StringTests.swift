@@ -174,6 +174,11 @@ extension StringTests {
         #expect(try "=?US-ASCII?Q?plain?=".headerDecoded() == "plain")
         #expect(try "=?ISO-8859-1?Q?caf=E9?=".headerDecoded() == "café")
         #expect(try "=?ISO-8859-2?Q?=B1?=".headerDecoded() == "ą")
+        #expect(try "=?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?=".headerDecoded() == "每日隔离邮件摘要")
+        #expect(
+            try "=?gb2312?Q?=C3=BF=C8=D5=B8=F4=C0=EB=D3=CA=BC=FE=D5=AA=D2=AA?=".headerDecoded()
+                == "每日隔离邮件摘要"
+        )
         #expect(throws: MIMEError.self) {
             try "=?x-not-a-charset?Q?abc?=".headerDecoded()
         }
@@ -183,6 +188,32 @@ extension StringTests {
         #expect(throws: MIMEError.self) {
             try "=?UTF-8?B?=".headerDecoded()  // No encoded text
         }
+    }
+
+    @Test func headerDecodedMixedText() throws {
+        #expect(
+            try "=?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?=(2026-12-06 12:00:00 +0800)".headerDecoded()
+                == "每日隔离邮件摘要(2026-12-06 12:00:00 +0800)"
+        )
+        #expect(
+            try "Re: =?gb2312?B?w7/I1bj0wOvTyrz+1arSqg==?= (2026-12-06 12:00:00 +0800)".headerDecoded()
+                == "Re: 每日隔离邮件摘要 (2026-12-06 12:00:00 +0800)"
+        )
+        #expect(try "Re: =?utf-8?B?5rWL6K+V?= (2026-12-06)".headerDecoded() == "Re: 测试 (2026-12-06)")
+    }
+
+    @Test func headerDecodedTruncatedUTF8() throws {
+        #expect(
+            try "=?utf-8?B?5oKo5pyJ5LiA5p2h5paw5rWB56iL5pS25paHOumUgOWUrumh?=".headerDecoded()
+                == "您有一条新流程收文:销售�"
+        )
+    }
+
+    @Test func headerDecodedCharacterSplitAcrossWords() throws {
+        #expect(
+            try "=?utf-8?B?5oKo5pyJ5LiA5p2h5paw5rWB56iL5pS25paHOumUgOWUrumh?= =?utf-8?B?ueebrua1i+ivleeUs+ivtyAtIDQzOTgyMg==?="
+                .headerDecoded() == "您有一条新流程收文:销售项目测试申请 - 439822"
+        )
     }
 
     @Test func htmlEntitiesDecodedUnknown() {

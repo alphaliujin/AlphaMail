@@ -31,4 +31,16 @@ struct EmailHTMLTests {
         #expect(html.contains("href=\"https://example.com\""))
         #expect(!html.contains("src='https://example.com/a.png'"))
     }
+
+    @Test func document_rendersPlainTextWhenThereIsNoHTML() {
+        let html: String = EmailHTML.document(html: nil, text: "Hello\n<World>", allowRemote: false)
+        #expect(html.contains("Hello<br>&lt;World&gt;"))
+        #expect(html.contains("Content-Security-Policy"))
+    }
+
+    @Test func document_prefersHTMLOverPlainText() {
+        let html: String = EmailHTML.document(html: "<p>rich</p>", text: "plain", allowRemote: false)
+        #expect(html.contains("<p>rich</p>"))
+        #expect(!html.contains("plain"))
+    }
 }

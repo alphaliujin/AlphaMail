@@ -9,17 +9,16 @@ import SwiftUI
 /// The app's main screen: the list of emails, with a compose button and the account drawer.
 ///
 /// The list shows the mailbox selected in `MailboxSelection`, which starts as the first account's inbox, and loads it
-/// when the view appears, when another mailbox is selected, and on pull-to-refresh. Selecting an email pushes
+/// from the local store when the view appears and when another mailbox is selected. The app stays offline until the
+/// receive button in the toolbar fetches new mail; nothing is synced automatically. Selecting an email pushes
 /// `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens `DrawerView`,
 /// which changes the selection. `ContentView` presents this view once an account exists.
 ///
-/// - Important: An empty or failed fetch shows an empty list with a placeholder. The [empty state]
-///   (`mailbox_empty`) also shows while the first load is in flight. `MailboxSyncModel` shows cached mail while it
-///   syncs, with a progress banner and a retry banner when syncing fails.
+/// - Important: An empty store shows an empty list with a placeholder. The [empty state] (`mailbox_empty`) also shows
+///   before the first receive. `MailboxSyncModel` reports progress and a retry banner while a receive runs or fails.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(UnifiedMailboxManager.self) private var unifiedMailboxManager: UnifiedMailboxManager
-    @Environment(\.scenePhase) private var scenePhase
     let selection: MailboxSelection
     @State private var model: MailboxSyncModel = MailboxSyncModel()
     @State private var searchText: String = ""
@@ -71,10 +70,9 @@ struct EmailListView: View {
         searchResults ?? model.emails
     }
 
-    /// Load the selected mailbox into the list, showing the local store's copy before syncing it.
+    /// Load the selected mailbox from the local store into the list.
     ///
-    /// Does nothing if there are no accounts. Cached mail is shown first; a sync then updates the list and reports
-    /// progress and failures through the model.
+    /// Does nothing if there are no accounts. Never contacts the mail server; receiving is a separate, explicit action.
     @MainActor
     private func refresh() async {
         unifiedMailboxManager.update(accounts: accountManager.allAccounts)
@@ -86,6 +84,22 @@ struct EmailListView: View {
         }
         let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
         await model.load(mailbox: mailbox, account: account)
+    }
+
+    /// Receive new mail for the selected account now.
+    ///
+    /// The only path that contacts the mail server. The list keeps showing the local store's copy while it runs.
+    @MainActor
+    private func receive() async {
+        unifiedMailboxManager.update(accounts: accountManager.allAccounts)
+        selection.initial(accounts: accountManager.allAccounts)
+        guard let accountID: UUID = selection.accountID,
+            let account: Account = accountManager.account(for: accountID)
+        else {
+            return
+        }
+        let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
+        await model.receive(mailbox: mailbox, account: account)
     }
 
     /// Search the selected mailbox, falling back to the loaded list when the server can't search.
@@ -198,7 +212,7 @@ struct EmailListView: View {
                         }
                         if model.syncError != nil {
                             Button {
-                                Task { await refresh() }
+                                Task { await receive() }
                             } label: {
                                 Label("sync_failed_retry", systemImage: "arrow.clockwise")
                                     .font(.footnote)
@@ -217,9 +231,6 @@ struct EmailListView: View {
                     }
                 }
                 .searchable(text: $searchText, prompt: Text("search_prompt"))
-                .refreshable {
-                    await refresh()
-                }
                 Button {
                     path.append("compose")
                 } label: {
@@ -241,7 +252,7 @@ struct EmailListView: View {
                 DrawerView(showDrawer: $showDrawer)
                     .accessibilityHidden(!showDrawer)
             }
-            .navigationTitle(selection.mailbox?.name ?? String(localized: "inbox_header"))
+            .navigationTitle(selection.mailbox?.displayName ?? String(localized: "inbox_header"))
             .toolbar {
                 ToolbarItem(placement: .leading) {
                     Button {
@@ -249,6 +260,15 @@ struct EmailListView: View {
                     } label: {
                         Label("Account", systemImage: "line.3.horizontal").labelStyle(.iconOnly)
                     }.accessibilityHidden(showDrawer)
+                }
+                ToolbarItem(placement: .trailing) {
+                    Button {
+                        Task { await receive() }
+                    } label: {
+                        Label("receive_button", systemImage: "arrow.down.circle")
+                    }
+                    .disabled(model.isReceiving)
+                    .accessibilityHidden(showDrawer)
                 }
             }
             .task(id: selection.mailbox?.id) {
@@ -258,18 +278,6 @@ struct EmailListView: View {
             }
             .task(id: searchText) {
                 await search()
-            }
-            .task {
-                await AutoRefresh().run {
-                    guard scenePhase == .active else { return }
-                    await refresh()
-                    await unifiedMailboxManager.refreshMailboxes()
-                }
-            }
-            .onChange(of: scenePhase) {
-                if scenePhase == .active {
-                    Task { await refresh() }
-                }
             }
         }
         .environment(selection)

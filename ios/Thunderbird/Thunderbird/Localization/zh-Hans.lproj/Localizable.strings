@@ -37,6 +37,8 @@
 "close_button" = "关闭";
 "all_remote_feature_flags" = "允许远程功能标志";
 "inbox_header" = "收件箱";
+"receive_button" = "收件";
+"cc_bcc_button" = "抄送/密送";
 "mailbox_empty" = "暂无邮件";
 "search_prompt" = "搜索邮件";
 "search_no_results" = "没有结果";

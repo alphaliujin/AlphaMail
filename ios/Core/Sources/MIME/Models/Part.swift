@@ -58,6 +58,10 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     public let contentID: ContentID?
     /// The kind of content the part holds.
     public let contentType: ContentType
+    /// The suggested file name from the Content-Type `name` parameter, if the header has one.
+    ///
+    /// Some senders name an attachment only here, without a Content-Disposition filename.
+    public let name: String?
 
     /// The actual part content, encoded as an ASCII string using the transfer encoding specified in the part header; typically base64 or quoted-printable
     public let data: Data
@@ -81,24 +85,25 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     /// Multipart data decoded into parts
     ///
     /// The data is split at every `--` followed by the boundary, whether or not it starts a line, the text before the
-    /// first and after the last boundary is dropped, and each subpart is read with `Part(_:)` after its surrounding
-    /// whitespace is trimmed.
+    /// first and after the last boundary is dropped, and each subpart is read after its surrounding whitespace is
+    /// trimmed. The data is read through ISO Latin 1, whose characters map one-to-one onto bytes, so subparts that use
+    /// `8bit` or `binary` transfer encoding keep their data even when it isn't ASCII.
     ///
     /// - Throws: `MIMEError.contentTypeNotMultipart` if the part isn't multipart, or `MIMEError.dataNotDecoded` if the
-    ///   data isn't ASCII or has no subparts, plus any error reading a subpart.
+    ///   data has no subparts, plus any error reading a subpart.
     public var parts: [Self] {
         get throws {
             switch contentType {
             case .multipart(_, let boundary):
                 guard
-                    let parts: [String] = String(data: data, encoding: .ascii)?
+                    let parts: [String] = String(data: data, encoding: .isoLatin1)?
                         .components(separatedBy: "--\(boundary)")
                         .dropFirst().dropLast(),
                     !parts.isEmpty
                 else {
                     throw MIMEError.dataNotDecoded(data, encoding: .ascii)
                 }
-                return try parts.map { try Self($0.trimmed()) }
+                return try parts.map { try Self($0.trimmed(), encoding: .isoLatin1) }
             default:
                 throw MIMEError.contentTypeNotMultipart
             }
@@ -133,6 +138,18 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     /// - Throws: `MIMEError.dataNotFound` if there is no blank line, or `MIMEError.dataNotDecoded` if there's no
     ///   readable Content-Type header or the content isn't ASCII.
     public init(_ description: String) throws {
+        try self.init(description, encoding: .ascii)
+    }
+
+    /// Read a part from text whose characters map one-to-one onto bytes in `encoding`.
+    ///
+    /// Multipart data that holds an `8bit` or `binary` subpart isn't ASCII, so its subparts are read through ISO
+    /// Latin 1, whose characters map one-to-one onto bytes, preserving the subpart's data.
+    ///
+    /// - Parameters:
+    ///   - description: The part as text: header lines, a blank line, then the content.
+    ///   - encoding: The encoding that maps the text's characters back onto the bytes it was read from.
+    init(_ description: String, encoding: String.Encoding) throws {
         let description: String =
             description
             .replacingOccurrences(of: crlf, with: "\n")
@@ -143,11 +160,20 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
         guard let index: Int = components.firstIndex(of: "") else {
             throw MIMEError.dataNotFound
         }
+        var headerLines: [String] = []
+        for line in components[0..<index] {
+            if (line.hasPrefix(" ") || line.hasPrefix("\t")), !headerLines.isEmpty {
+                headerLines[headerLines.count - 1] += " " + line.trimmed()
+            } else {
+                headerLines.append(line)
+            }
+        }
         var contentDisposition: ContentDisposition?
         var contentTransferEncoding: ContentTransferEncoding?
         var contentType: ContentType?
         var contentID: ContentID?
-        for component in components[0..<index] {
+        var name: String?
+        for component in headerLines {
             let header: [String] = component.components(separatedBy: ": ").map { $0.trimmed() }
             guard header.count == 2 else { continue }
             switch header[0].lowercased() {  // MIME headers are case-sensitive, but no harm in fuzzy matching
@@ -157,23 +183,25 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
                 contentTransferEncoding = ContentTransferEncoding(rawValue: header[1])
             case "content-type":
                 contentType = ContentType(rawValue: header[1])
+                name = header[1].parameters["name"].map { (try? $0.headerDecoded()) ?? $0 }
             case "content-id":
                 contentID = ContentID(header[1])
             default:
                 continue
             }
         }
-        guard let data: Data = components.dropFirst(index).joined(separator: "\n").trimmed().data(using: .ascii),
+        guard let data: Data = components.dropFirst(index).joined(separator: "\n").trimmed().data(using: encoding),
             let contentType
         else {
-            throw MIMEError.dataNotDecoded(description.data(using: .ascii) ?? Data(), encoding: .ascii)
+            throw MIMEError.dataNotDecoded(description.data(using: encoding) ?? Data(), encoding: encoding)
         }
         self.init(
             data: data,
             contentDisposition: contentDisposition,
             contentTransferEncoding: contentTransferEncoding,
             contentID: contentID,
-            contentType: contentType
+            contentType: contentType,
+            name: name
         )
     }
 
@@ -197,17 +225,20 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     ///   - contentTransferEncoding: How the content is encoded.
     ///   - contentID: The part's identifier for `cid:` references.
     ///   - contentType: The kind of content.
+    ///   - name: The suggested file name from a Content-Type `name` parameter.
     public init(
         data: Data,
         contentDisposition: ContentDisposition? = nil,
         contentTransferEncoding: ContentTransferEncoding? = nil,
         contentID: ContentID? = nil,
-        contentType: ContentType
+        contentType: ContentType,
+        name: String? = nil
     ) {
         self.contentDisposition = contentDisposition
         self.contentTransferEncoding = contentTransferEncoding
         self.contentID = contentID
         self.contentType = contentType
+        self.name = name
         self.data = data
     }
 

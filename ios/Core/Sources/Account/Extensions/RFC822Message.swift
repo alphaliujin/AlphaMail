@@ -44,10 +44,15 @@ struct RFC822Message {
         guard let value: String = value(name) else { return [] }
         return Self.addressList(value).map { part in
             let address: EmailAddress = EmailAddress(part)
-            guard let label: String = address.label, let decoded: String = try? label.headerDecoded() else {
-                return address
+            if let label: String = address.label, let decoded: String = try? label.headerDecoded() {
+                return EmailAddress(address.value, label: decoded)
             }
-            return EmailAddress(address.value, label: decoded)
+            let quotes: Foundation.CharacterSet = .init(charactersIn: "\"")
+            let bare: String = address.value.trimmingCharacters(in: .whitespacesAndNewlines.union(quotes))
+            if let decoded: String = try? bare.headerDecoded(), decoded != bare {
+                return EmailAddress(decoded)
+            }
+            return address
         }
     }
 
@@ -70,7 +75,13 @@ struct RFC822Message {
     }
 
     private static func parse(headers data: Data) -> [String: String] {
-        guard let text: String = String(data: data, encoding: .isoLatin1) else { return [:] }
+        guard
+            let text: String = String(data: data, encoding: .isoLatin1)?
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+        else {
+            return [:]
+        }
         var headers: [String: String] = [:]
         var name: String?
         var value: String = ""
@@ -81,7 +92,7 @@ struct RFC822Message {
             name = nil
             value = ""
         }
-        for line in text.components(separatedBy: .newlines) {
+        for line in text.components(separatedBy: "\n") {
             if line.hasPrefix(" ") || line.hasPrefix("\t") {
                 value += " " + line.trimmingCharacters(in: .whitespaces)
             } else {

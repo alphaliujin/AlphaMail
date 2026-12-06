@@ -9,6 +9,21 @@ enum EmailHTML {
     private static let policy: String =
         "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"
 
+    /// The HTML to load for a message body.
+    ///
+    /// A message without an HTML part shows its plain text instead of a blank page.
+    ///
+    /// - Parameters:
+    ///   - html: The message's HTML part, when it has one.
+    ///   - text: The message's plain text part.
+    ///   - allowRemote: Whether remote images and styles may load.
+    static func document(html: String?, text: String?, allowRemote: Bool) -> String {
+        guard let html, !html.isEmpty else {
+            return document("<p>\(ComposeDraft.htmlEscaped(text ?? ""))</p>", allowRemote: allowRemote)
+        }
+        return document(html, allowRemote: allowRemote)
+    }
+
     /// The HTML to load in the web view.
     ///
     /// - Parameters:

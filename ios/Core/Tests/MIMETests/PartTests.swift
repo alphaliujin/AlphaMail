@@ -58,6 +58,59 @@ struct PartTests {
         #expect(parts.last?.data.count == 384)
     }
 
+    @Test func parts_with8bitTextPreserveBytes() throws {
+        let boundary: Boundary = try Boundary("8bit_test")
+        let text: Data = "你好：附件为测试日志，请查收。".data(using: .utf8)!
+        var data: Data = Data()
+        data.append(
+            "--\(boundary)\r\nContent-Type: text/plain; charset=\"utf-8\"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n"
+                .data(using: .ascii)!
+        )
+        data.append(text)
+        data.append(
+            "\r\n--\(boundary)\r\nContent-Type: application/vnd.ms-excel; name=\"log.xls\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"log.xls\"\r\n\r\n0M8R4KGxGuE=\r\n--\(boundary)--\r\n"
+                .data(using: .ascii)!
+        )
+        let part: Part = Part(data: data, contentType: .multipart(.mixed, boundary))
+        let parts: [Part] = try part.parts
+
+        #expect(parts.count == 2)
+        #expect(parts.first?.contentType == .text(.plain, .utf8))
+        #expect(parts.first?.contentTransferEncoding == .data)
+        #expect(parts.first?.data == text)
+        #expect(parts.last?.contentTransferEncoding == .base64)
+    }
+
+    @Test func descriptionInitFoldedFilename() throws {
+        let part: Part = try Part(
+            [
+                "Content-Type: application/vnd.ms-excel",
+                "Content-Transfer-Encoding: base64",
+                "Content-Disposition: attachment;",
+                " filename*=utf-8''%E6%8E%88%E6%9D%83%E7%94%B3%E8%AF%B7%E6%97%A5%E5%BF%97%E8%A1%A8-2026-12-01%2009%3A30%3A09.xls",
+                "",
+                "0M8R4KGxGuE="
+            ].joined(separator: "\r\n")
+        )
+
+        #expect(part.contentDisposition?.file?.filename == "授权申请日志表-2026-12-01 09:30:09.xls")
+    }
+
+    @Test func nameFromContentType() throws {
+        let part: Part = try Part(
+            [
+                "Content-Type: application/pdf;",
+                " name=\"=?UTF-8?B?SXRpbmVyYXJ5LeWImOi/myAxMeaciDI35pelIOa3seWcsy3ljZfkuqwucGRm?=\"",
+                "Content-Transfer-Encoding: base64",
+                "",
+                "JVBERi0="
+            ].joined(separator: "\r\n")
+        )
+
+        #expect(part.contentType == .application("pdf"))
+        #expect(part.name == "Itinerary-刘进 11月27日 深圳-南京.pdf")
+    }
+
     @Test func descriptionInit() throws {
         let html: Part = try Part(quotedPrintableHTML)
         #expect(html.contentDisposition == .inline)

@@ -140,45 +140,182 @@ extension String {
 
     /// Decode any [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047)-encoded email header string
     ///
-    /// Reads a value that is one encoded word, such as `=?UTF-8?B?w6l0w6k=?=`, or several of them separated by spaces.
+    /// Reads encoded words anywhere in the value, such as `=?UTF-8?B?w6l0w6k=?= <jose@example.com>`, and any text
+    /// around them is kept. Spaces between adjacent encoded words are dropped, as the RFC requires.
     ///
-    /// - Returns: The decoded text, or the original text if it isn't made entirely of encoded words.
-    /// - Throws: `MIMEError.headerNotDecoded` if the word is malformed, uses an encoding other than `B` or `Q`, or uses
-    ///   a charset other than US-ASCII, ISO-8859-1, ISO-8859-2 or UTF-8, plus the errors from decoding the content.
-    /// - Important: Encoded words mixed with other text aren't decoded: `=?UTF-8?Q?Jos=C3=A9?= <jose@example.com>` and
-    ///   `Re: =?UTF-8?B?w6l0w6k=?=` come back unchanged. In `Q` words, `_` should mean a space but stays an underscore
-    ///   (`Hello_World`). Common charsets such as `windows-1252` throw.
-    // TODO: Find encoded words inside any header text (RFC 2047 section 6), turn `_` into a space in `Q` words, and
-    // support more charsets (#630). See https://www.rfc-editor.org/rfc/rfc2047#section-6.
+    /// - Returns: The decoded text, or the original text if it holds no encoded word.
+    /// - Throws: `MIMEError.headerNotDecoded` when the value is made only of encoded words and one of them is malformed,
+    ///   uses an encoding other than `B` or `Q`, or names a charset Foundation doesn't know. An encoded word mixed with
+    ///   other text is left as it is when it can't be decoded.
+    /// - Important: A character cut in half at the end of one encoded word and continued in the next one is decoded
+    ///   when the words share a charset. A single word cut off inside a character decodes with a replacement
+    ///   character. In `Q` words, `_` should mean a space but stays an underscore (`Hello_World`).
+    // TODO: Turn `_` into a space in `Q` words (#630). See https://www.rfc-editor.org/rfc/rfc2047#section-4.2.
     public func headerDecoded() throws -> Self {
+        let text: Self = trimmed()
 
-        // Because encoding creates significantly longer strings, headers can be encoded in multiple segments
-        // Allows selecting the shortest encoding method for arbitrary chunks
-        let segments: [Self] = trimmed().components(separatedBy: "?= =?")
-        if segments.count > 1 {
-            let segments: [Self] = try segments.map {
-                try "\(!$0.hasPrefix("=?") ? "=?" : "")\($0)\(!$0.hasSuffix("?=") ? "?=" : "")".headerDecoded()
+        // Split the value into encoded words and the text between them.
+        var segments: [(text: Self, encoded: Bool)] = []
+        var cursor: Index = text.startIndex
+        while let start: Range<Index> = text.range(of: "=?", range: cursor..<text.endIndex),
+            let charsetEnd: Range<Index> = text.range(of: "?", range: start.upperBound..<text.endIndex),
+            let encodingEnd: Range<Index> = text.range(of: "?", range: charsetEnd.upperBound..<text.endIndex),
+            let end: Range<Index> = text.range(of: "?=", range: encodingEnd.upperBound..<text.endIndex)
+        {
+            if start.lowerBound > cursor {
+                segments.append((Self(text[cursor..<start.lowerBound]), false))
             }
-            return segments.joined(separator: "")
+            segments.append((Self(text[start.lowerBound..<end.upperBound]), true))
+            cursor = end.upperBound
         }
-        var string: Self = trimmed()
-        guard string.hasPrefix("=?"), string.hasSuffix("?=") else {
+        if cursor < text.endIndex {
+            segments.append((Self(text[cursor...]), false))
+        }
+        guard segments.contains(where: \.encoded) else {
+            if text.hasPrefix("=?"), text.hasSuffix("?=") {
+                _ = try text.encodedWordDecoded()  // A malformed word that fills the value still fails to decode.
+            }
             return self  // String not header-encoded; skip decoding
         }
-        let components: [Self] = Array(string.components(separatedBy: "?").dropLast().dropFirst())
+        let allEncoded: Bool = segments.allSatisfy { $0.encoded || $0.text.allSatisfy(\.isWhitespace) }
+        var decoded: Self = ""
+        var index: Int = 0
+        while index < segments.count {
+            guard segments[index].encoded else {
+                decoded += segments[index].text
+                index += 1
+                continue
+            }
+            var run: [Self] = [segments[index].text]
+            var next: Int = index + 1
+            while next + 1 < segments.count, !segments[next].encoded,
+                segments[next].text.allSatisfy(\.isWhitespace), segments[next + 1].encoded
+            {
+                run.append(segments[next + 1].text)
+                next += 2
+            }
+            decoded += try decodedWordRun(run, allEncoded: allEncoded)
+            index = next
+        }
+        return decoded
+    }
+
+    /// Decode a run of one or more encoded words, with only whitespace between them.
+    ///
+    /// Words that share a charset and encoding are merged before the charset decoding, because a sender can cut a
+    /// character in half at the end of one word and continue it in the next.
+    private func decodedWordRun(_ run: [Self], allEncoded: Bool) throws -> Self {
+        if run.count > 1, let merged: Self = Self.mergedEncodedWords(run) {
+            return merged
+        }
+        var decoded: Self = ""
+        for word in run {
+            if allEncoded {
+                decoded += try word.encodedWordDecoded()
+            } else {
+                decoded += (try? word.encodedWordDecoded()) ?? word
+            }
+        }
+        return decoded
+    }
+
+    /// Merge encoded words that share a charset and encoding, returning `nil` when they can't be merged cleanly.
+    private static func mergedEncodedWords(_ words: [Self]) -> Self? {
+        var charset: Self?
+        var wordEncoding: Self?
+        var bytes: Data = Data()
+        for word in words {
+            let components: [Self] = Array(word.components(separatedBy: "?").dropLast().dropFirst())
+            guard components.count > 2 else {
+                return nil
+            }
+            let currentCharset: Self = components[0].lowercased()
+            let currentEncoding: Self = components[1].lowercased()
+            if let charset, let wordEncoding {
+                guard currentCharset == charset, currentEncoding == wordEncoding else {
+                    return nil
+                }
+            } else {
+                charset = currentCharset
+                wordEncoding = currentEncoding
+            }
+            let payload: Self = components.dropFirst(2).joined(separator: "?")
+            guard let data: Data = payloadBytes(payload, encoding: currentEncoding) else {
+                return nil
+            }
+            bytes.append(data)
+        }
+        guard let charset, let encoding: Encoding = try? Encoding(charset),
+            let string: Self = Self(data: bytes, encoding: encoding)
+        else {
+            return nil
+        }
+        return string
+    }
+
+    /// An encoded word's payload decoded to the bytes of its charset, or `nil` when it isn't valid `B` or `Q` text.
+    private static func payloadBytes(_ payload: Self, encoding: Self) -> Data? {
+        switch encoding {
+        case "b":
+            return Data(base64Encoded: payload.filter { !$0.isWhitespace })
+        case "q":
+            var bytes: [UInt8] = []
+            var index: Index = payload.startIndex
+            while index < payload.endIndex {
+                guard payload[index] == "=" else {
+                    guard let scalar: Unicode.Scalar = payload[index].unicodeScalars.first, scalar.isASCII else {
+                        return nil
+                    }
+                    bytes.append(UInt8(scalar.value))
+                    index = payload.index(after: index)
+                    continue
+                }
+                let first: Index = payload.index(after: index)
+                guard first < payload.endIndex else {
+                    return nil
+                }
+                let second: Index = payload.index(after: first)
+                guard second < payload.endIndex,
+                    let byte: UInt8 = UInt8(String(payload[first...second]), radix: 16)
+                else {
+                    return nil
+                }
+                bytes.append(byte)
+                index = payload.index(after: second)
+            }
+            return Data(bytes)
+        default:
+            return nil
+        }
+    }
+
+    /// Decode one whole encoded word, such as `=?UTF-8?B?w6l0w6k=?=`.
+    private func encodedWordDecoded() throws -> Self {
+        let components: [Self] = Array(components(separatedBy: "?").dropLast().dropFirst())
         guard components.count > 2 else {
-            throw MIMEError.headerNotDecoded(string)
+            throw MIMEError.headerNotDecoded(self)
         }
         let encoding: Encoding = try Encoding(components[0])
         let contentTransferEncoding: ContentTransferEncoding = try ContentTransferEncoding(components[1])
-        string = components.dropFirst(2).joined(separator: "?")
+        let text: Self = components.dropFirst(2).joined(separator: "?")
         switch contentTransferEncoding {
         case .base64:
-            return try Self(base64: string, encoding: encoding)
+            do {
+                return try Self(base64: text, encoding: encoding)
+            } catch {
+                // A sender can truncate a UTF-8 word in the middle of a character; show the rest rather than the word.
+                let compact: Self = text.filter { !$0.isWhitespace }
+                guard encoding == .utf8, compact.count.isMultiple(of: 4),
+                    let data: Data = Data(base64Encoded: compact)
+                else {
+                    throw error
+                }
+                return Self(decoding: data, as: UTF8.self)
+            }
         case .quotedPrintable:
-            return try Self(quotedPrintable: string, encoding: encoding)
+            return try Self(quotedPrintable: text, encoding: encoding)
         default:
-            throw MIMEError.headerNotDecoded(string)
+            throw MIMEError.headerNotDecoded(text)
         }
     }
 
@@ -381,22 +518,15 @@ extension String.Encoding {
 
     /// Read a charset name.
     ///
-    /// - Parameter string: `US-ASCII`, `ISO-8859-1`, `ISO-8859-2` or `UTF-8`, without regard to case.
+    /// - Parameter string: Any charset name Foundation knows, such as `US-ASCII`, `UTF-8`, `GB2312` or `ISO-8859-2`,
+    ///   without regard to case.
     /// - Throws: `MIMEError.headerNotDecoded` for any other charset.
-    // TODO: Use `String.Encoding.init(ianaName:)` instead, once available in 26.4 SDK
-    // https://developer.apple.com/documentation/swift/string/encoding/init(iananame:)
     init(_ string: String) throws {
-        switch string.trimmed().uppercased() {
-        case "US-ASCII":
-            self = .ascii
-        case "ISO-8859-1":
-            self = .isoLatin1
-        case "ISO-8859-2":
-            self = .isoLatin2
-        case "UTF-8":
-            self = .utf8
-        default:
+        guard let characterSet: MIME.CharacterSet = try? MIME.CharacterSet(string),
+            let encoding: String.Encoding = characterSet.encoding
+        else {
             throw MIMEError.headerNotDecoded(string)
         }
+        self = encoding
     }
 }

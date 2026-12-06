@@ -170,6 +170,76 @@ extension MailStore {
         return rows.first?.first?.integer == 1
     }
 
+    /// Re-parse the raw messages whose stored headers are missing or stale, so mail saved by an older build shows
+    /// decoded subjects and display names.
+    ///
+    /// The first call after this build refreshes every stored message once, because older builds cut subjects at the
+    /// first RFC 2047 encoded word, which no filter can recognize. Later calls refresh only messages whose stored
+    /// subject is empty or still encoded.
+    public func refreshStoredHeaders() throws {
+        let version: Int = try database.query("PRAGMA user_version").first?.first?.integer.map(Int.init) ?? 0
+        let refreshAll: Bool = version < Self.headersVersion
+        let rows: [[SQLiteValue]]
+        if refreshAll {
+            rows = try database.query(
+                """
+                SELECT DISTINCT c.content_key, c.content_path
+                FROM contents AS c
+                JOIN messages AS m ON m.account_id = c.account_id AND m.content_key = c.content_key
+                WHERE c.account_id = ? AND c.content_state = ?
+                """,
+                [.text(accountID), .integer(Int64(ContentState.complete.rawValue))]
+            )
+        } else {
+            rows = try database.query(
+                """
+                SELECT DISTINCT c.content_key, c.content_path
+                FROM contents AS c
+                JOIN messages AS m ON m.account_id = c.account_id AND m.content_key = c.content_key
+                WHERE c.account_id = ? AND c.content_state = ?
+                  AND (m.subject LIKE ? OR m.subject = ? OR CAST(m.addresses AS TEXT) LIKE ?)
+                """,
+                [
+                    .text(accountID),
+                    .integer(Int64(ContentState.complete.rawValue)),
+                    .text("=?%"),
+                    .text(""),
+                    .text("%=?%")
+                ]
+            )
+        }
+        for row in rows {
+            guard let key: String = row[0].text else {
+                continue
+            }
+            let url: URL = contentURL(for: key, state: .complete, path: row[1].text)
+            guard let data: Data = try? Data(contentsOf: url),
+                let parsed: Email = Email(rawMessage: data, uid: "", mailboxName: "INBOX")
+            else {
+                continue
+            }
+            try run(
+                "UPDATE messages SET addresses = ?, subject = ? WHERE account_id = ? AND content_key = ?",
+                [
+                    .blob(try JSONEncoder().encode(StoredAddresses(parsed))),
+                    parsed.subject.map(SQLiteValue.text) ?? .null,
+                    .text(accountID),
+                    .text(key)
+                ]
+            )
+            try indexBody(
+                subject: parsed.subject,
+                text: MailSync.indexedText(text: parsed.body?.text, html: parsed.body?.html(.none)),
+                for: key
+            )
+        }
+        if refreshAll {
+            try database.execute("PRAGMA user_version = \(Self.headersVersion)")
+        }
+    }
+
+    private static let headersVersion: Int = 1
+
     /// The content that still needs to be fetched, newest mail first.
     ///
     /// - Parameter limit: The maximum number of entries to return.

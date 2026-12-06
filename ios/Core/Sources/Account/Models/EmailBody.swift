@@ -149,7 +149,10 @@ extension MIME.Part {
                     EmailAttachment(
                         data: try data.decoded(from: contentTransferEncoding),
                         contentType: contentType,
-                        contentDisposition: contentDisposition,
+                        contentDisposition: contentDisposition
+                            ?? name.map {
+                                .attachment(ContentDisposition.File(filename: $0))
+                            },
                         contentID: contentID
                     ))
             }
@@ -158,19 +161,6 @@ extension MIME.Part {
         }
         // TODO: Encode inline attachments into HTML as base64 strings
         return components
-    }
-}
-
-/// Extends `MIME.CharacterSet` to conform to different encoding types.
-extension MIME.CharacterSet {
-    /// Provides the `String.Encoding` corresponding to the MIME character set.
-    var encoding: String.Encoding? {
-        switch self {
-        case .ascii: .ascii
-        case .iso8859: .isoLatin1
-        case .utf8: .utf8
-        default: nil
-        }
     }
 }
 

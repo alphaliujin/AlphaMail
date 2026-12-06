@@ -145,6 +145,7 @@ public actor MailSync {
         while true {
             await syncQueued(into: &failures)
             if queuedMailboxes.isEmpty {
+                try? await store.refreshStoredHeaders()
                 do {
                     try await backfillContent()
                 } catch {
@@ -337,6 +338,7 @@ public actor MailSync {
                 failed += 1
             }
         }
+        try? await store.refreshStoredHeaders()
         try await store.upsert(mailbox: inbox, uidValidity: nil, uidNext: nil, highestModSeq: nil, lastSync: .now)
         guard failed == 0 else {
             throw MailSyncError.messagesNotDownloaded(failed)

@@ -95,9 +95,5 @@ extension Body {
     /// A plain text, US-ASCII body with no content.
     public static var empty: Self { try! Self(part: try! Part(data: "".data(using: .ascii)!, contentType: .text(.plain, .ascii))) }
     /// Whether the body has no content.
-    ///
-    /// - Important: This is also `true` when the part's data isn't ASCII, because data that can't be read counts as
-    ///   empty.
-    // TODO: Check `part.data.isEmpty` instead, so a non-ASCII body doesn't report as empty.
-    public var isEmpty: Bool { (String(data: part.data, encoding: .ascii) ?? "").isEmpty }
+    public var isEmpty: Bool { part.data.isEmpty }
 }

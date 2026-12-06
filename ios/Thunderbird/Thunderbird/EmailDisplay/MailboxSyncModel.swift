@@ -14,21 +14,23 @@ private struct MailboxSyncFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Loads one mailbox's list from the local store, syncs the account, and reloads what the sync wrote.
+/// Loads one mailbox's list from the local store and receives new mail on demand.
 ///
-/// The list shows the store's messages first, so cached mail is visible before the server answers. A load syncs the
-/// account's default mailbox set (every selectable LIST mailbox except Trash and Junk, plus the mailbox being viewed),
-/// so the first load of any mailbox brings the whole account up to date in the background. A successful sync of an
-/// inbox then hands the store's inbox list to `NewMailNotifier` once: its tracker baseline keeps the first sync
-/// silent and only later arrivals notify. Sync progress is published at most a few times per second.
+/// The list shows the store's messages, so the app stays offline until the user asks to receive: ``load(mailbox:account:)``
+/// never contacts the server, and ``receive(mailbox:account:)`` is the only path that does. A receive syncs the
+/// account's default mailbox set (every selectable LIST mailbox except Trash and Junk, plus the mailbox being viewed).
+/// A successful sync of an inbox then hands the store's inbox list to `NewMailNotifier` once: its tracker baseline keeps
+/// the first sync silent and only later arrivals notify. Sync progress is published at most a few times per second.
 @MainActor
 @Observable
 final class MailboxSyncModel {
     private(set) var emails: [Email] = []
     private(set) var progress: (synced: Int, total: Int)?
     private(set) var syncError: Error?
-    /// Whether the user must enter the incoming password before this account can sync.
+    /// Whether the user must enter the incoming password before this account can receive mail.
     private(set) var needsIncomingPassword: Bool = false
+    /// Whether a receive is in flight.
+    private(set) var isReceiving: Bool = false
     /// Whether the list shows the legacy mailbox cache because the store has nothing for this mailbox yet.
     private(set) var isShowingCachedMail: Bool = false
 
@@ -106,10 +108,9 @@ final class MailboxSyncModel {
         }
     }
 
-    /// Show the mailbox's cached list, then sync it, then reload the list the sync produced.
+    /// Show the mailbox's cached list. Never contacts the mail server; call ``receive(mailbox:account:)`` for that.
     ///
-    /// A local store failure falls back to the network list path. A sync failure keeps the cached list visible and
-    /// exposes the error so the UI can offer a retry.
+    /// A local store failure falls back to the network list path.
     func load(mailbox: Mailbox, account: Account) async {
         guard !deletedAccounts.contains(account.id) else {
             if current?.account.id == account.id {
@@ -126,45 +127,61 @@ final class MailboxSyncModel {
         progress = nil
         isShowingCachedMail = false
         lastProgressUpdate = nil
-        needsIncomingPassword = Self.requiresIncomingPassword(for: account)
+        needsIncomingPassword = false
 
         guard Self.usesLocalStore(account: account, mailbox: mailbox) else {
             await loadFromNetwork(mailbox: mailbox, account: account)
             return
         }
 
-        let store: MailStore
         do {
-            store = try storeProvider(account)
+            let store: MailStore = try storeProvider(account)
             let stored: [Email] = try await store.messages(in: mailbox)
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             emails = stored
             if stored.isEmpty {
                 let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
+                guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
                 if !cached.isEmpty {
                     emails = cached
                     isShowingCachedMail = true
                 }
+            }
+            try? await store.refreshStoredHeaders()
+            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+            if let refreshed: [Email] = try? await store.messages(in: mailbox), !refreshed.isEmpty {
+                emails = refreshed
             }
         } catch {
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             await loadFromNetwork(mailbox: mailbox, account: account)
             return
         }
-        guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else {
-            return
-        }
+    }
+
+    /// Receive new mail for the account now.
+    ///
+    /// This is the only path that contacts the mail server. A POP3 account with an unsaved incoming password asks for it
+    /// first and keeps it in memory for the rest of the app session.
+    func receive(mailbox: Mailbox, account: Account) async {
+        guard !deletedAccounts.contains(account.id), !isReceiving else { return }
+        guard account.emailProtocol != .jmap else { return }
+        current = Current(account: account, mailbox: mailbox)
+        needsIncomingPassword = Self.requiresIncomingPassword(for: account)
         guard !needsIncomingPassword else { return }
+        guard let store: MailStore = try? storeProvider(account) else { return }
+        isReceiving = true
+        defer { isReceiving = false }
+        syncError = nil
 
         let generation: Int = completions[account.id, default: 0]
         do {
             let sync: MailSync = try await sync(for: account, store: store)
-            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             switch account.emailProtocol {
             case .imap:
                 await sync.sync(mailboxes: await Self.syncMailboxes(account: account, mailbox: mailbox, provider: mailboxesProvider))
             case .pop3:
                 _ = try? await account.performPOP3Retention()
-                guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
                 try await sync.syncPOP3()
             case .jmap:
                 return
@@ -181,7 +198,9 @@ final class MailboxSyncModel {
             return
         }
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
-        if let reloaded: [Email] = try? await store.messages(in: mailbox), !reloaded.isEmpty || syncError == nil {
+        if Self.usesLocalStore(account: account, mailbox: mailbox),
+            let reloaded: [Email] = try? await store.messages(in: mailbox), !reloaded.isEmpty || syncError == nil
+        {
             emails = reloaded
             isShowingCachedMail = false
         }
@@ -204,14 +223,14 @@ final class MailboxSyncModel {
         return selection
     }
 
-    /// Store the incoming password in memory and retry the load that needed it.
+    /// Store the incoming password in memory and retry the receive that needed it.
     func submitIncomingPassword(_ password: String) async {
         guard let current, !password.isEmpty else { return }
         var account: Account = current.account
         let username: String = account.incomingServer?.username ?? account.emailAddress?.value ?? ""
         account.incomingAuthorization = .basic(user: username, password: password)
         needsIncomingPassword = false
-        await load(mailbox: current.mailbox, account: account)
+        await receive(mailbox: current.mailbox, account: account)
     }
 
     func dismissIncomingPasswordPrompt() {
@@ -269,7 +288,6 @@ final class MailboxSyncModel {
 
     /// The pre-store path: load the list from the server, falling back to the mailbox cache when that fails.
     private func loadFromNetwork(mailbox: Mailbox, account: Account) async {
-        guard !needsIncomingPassword else { return }
         do {
             let loaded: [Email] = try await account.emails(inMailbox: mailbox)
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -282,9 +300,6 @@ final class MailboxSyncModel {
                 emails = cached
             }
             syncError = AccountError(error) ?? error
-            if Self.isIncomingAuthenticationFailure(error), !account.incomingPasswordIsSaved {
-                needsIncomingPassword = true
-            }
         }
     }
 
@@ -403,7 +418,11 @@ final class MailboxSyncModel {
     private func finish(accountID: UUID, error: Error?) async {
         guard let current, current.account.id == accountID, !deletedAccounts.contains(accountID) else { return }
         syncError = error
-        guard let store: MailStore = try? storeProvider(current.account) else { return }
+        guard Self.usesLocalStore(account: current.account, mailbox: current.mailbox),
+            let store: MailStore = try? storeProvider(current.account)
+        else {
+            return
+        }
         if error == nil, current.mailbox.role == .inbox,
             let inbox: [Email] = try? await store.messages(in: current.mailbox)
         {
