@@ -249,6 +249,21 @@ extension Email {
 
         return newEmail
     }
+
+    /// Creates an email representing a forward of the current email.
+    ///
+    /// The recipients are cleared, since a forward goes to whoever the user addresses, and the subject gains a
+    /// `Fwd:` prefix unless it already has one.
+    public func asForward() -> Email {
+        var newEmail = self
+        newEmail.to = []
+        newEmail.cc = []
+        newEmail.bcc = []
+        if let subject, !subject.lowercased().hasPrefix("fwd:"), !subject.hasPrefix("转发:") {
+            newEmail.subject = "Fwd: \(subject)"
+        }
+        return newEmail
+    }
 }
 
 // MARK: - Flag recognition computed properties

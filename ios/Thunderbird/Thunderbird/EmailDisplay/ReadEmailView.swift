@@ -39,7 +39,6 @@ struct ReadEmailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
-    @State private var mailboxes: [Mailbox] = []
     @State private var error: Error?
     private let tempEmail: TempEmail?
 
@@ -50,13 +49,6 @@ struct ReadEmailView: View {
             return account
         }
         return accountManager.allAccounts.first
-    }
-
-    private var availability: EmailActionAvailability {
-        EmailActionAvailability(
-            protocol: account?.emailProtocol ?? .imap,
-            roles: Set(mailboxes.compactMap(\.role))
-        )
     }
 
     /// Reload the email from the selected account, keeping the current copy if the reload fails or there is no
@@ -93,35 +85,9 @@ struct ReadEmailView: View {
         }
     }
 
-    private func toggleRead(_ email: Email) async {
-        await perform { account in
-            try await account.setRead(!email.flags.contains(.seen), on: email)
-        }
-    }
-
-    private func toggleFlagged(_ email: Email) async {
-        await perform { account in
-            try await account.setFlagged(!email.flags.contains(.flagged), on: email)
-        }
-    }
-
-    private func archive(_ email: Email) async {
-        await perform { account in
-            try await account.archive(email)
-        }
-        dismiss()
-    }
-
     private func delete(_ email: Email) async {
         await perform { account in
             try await account.delete(email)
-        }
-        dismiss()
-    }
-
-    private func move(_ email: Email, to mailbox: Mailbox) async {
-        await perform { account in
-            try await account.move(email, to: mailbox)
         }
         dismiss()
     }
@@ -170,13 +136,6 @@ struct ReadEmailView: View {
                 .toolbar { realEmailToolbar(email) }
                 .task {
                     unifiedMailboxManager.update(accounts: accountManager.allAccounts)
-                    if let manager: MailboxManager = account.flatMap({ unifiedMailboxManager.mailboxManager(for: $0) }),
-                        !manager.mailboxes.isEmpty
-                    {
-                        mailboxes = manager.mailboxes
-                    } else {
-                        mailboxes = (try? await account?.mailboxes()) ?? []
-                    }
                     await refresh()
                 }
             } else if let tempEmail {
@@ -315,54 +274,26 @@ struct ReadEmailView: View {
 
     @ToolbarContentBuilder private func realEmailToolbar(_ email: Email) -> some ToolbarContent {
         ToolbarItemGroup(placement: .bottom) {
-            Button {
-                Task { await toggleRead(email) }
+            NavigationLink {
+                ComposeView(email: email.asReply(all: false))
             } label: {
-                Image(systemName: email.flags.contains(.seen) ? "envelope.badge" : "envelope.open")
+                Image(systemName: "arrowshape.turn.up.left")
             }
-            .accessibilityLabel(
-                Text(LocalizedStringKey(email.flags.contains(.seen) ? "mark_unread_button" : "mark_read_button"))
-            )
+            .accessibilityLabel(Text("reply_button"))
+
+            NavigationLink {
+                ComposeView(email: email.asForward())
+            } label: {
+                Image(systemName: "arrowshape.turn.up.right")
+            }
+            .accessibilityLabel(Text("forward_button"))
 
             Button {
-                Task { await toggleFlagged(email) }
+                Task { await delete(email) }
             } label: {
-                Image(systemName: email.flags.contains(.flagged) ? "flag.slash" : "flag")
+                Image(systemName: "trash")
             }
-            .accessibilityLabel(
-                Text(LocalizedStringKey(email.flags.contains(.flagged) ? "unflag_button" : "flag_button"))
-            )
-
-            if availability.canArchive {
-                Button {
-                    Task { await archive(email) }
-                } label: {
-                    Image(systemName: "archivebox")
-                }
-                .accessibilityLabel(Text("archive_button"))
-            }
-
-            if availability.canMove {
-                Menu {
-                    ForEach(mailboxes.filter({ $0.name != email.mailboxName }), id: \.id) { mailbox in
-                        Button(mailbox.displayName) {
-                            Task { await move(email, to: mailbox) }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .accessibilityLabel(Text("move_button"))
-            }
-
-            if availability.canDelete {
-                Button {
-                    Task { await delete(email) }
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .accessibilityLabel(Text("delete_button"))
-            }
+            .accessibilityLabel(Text("delete_button"))
         }
     }
 }
