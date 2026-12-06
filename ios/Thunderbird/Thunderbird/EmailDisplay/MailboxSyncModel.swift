@@ -27,6 +27,8 @@ final class MailboxSyncModel {
     private(set) var emails: [Email] = []
     private(set) var progress: (synced: Int, total: Int)?
     private(set) var syncError: Error?
+    /// Whether the user must enter the incoming password before this account can sync.
+    private(set) var needsIncomingPassword: Bool = false
     /// Whether the list shows the legacy mailbox cache because the store has nothing for this mailbox yet.
     private(set) var isShowingCachedMail: Bool = false
 
@@ -124,6 +126,7 @@ final class MailboxSyncModel {
         progress = nil
         isShowingCachedMail = false
         lastProgressUpdate = nil
+        needsIncomingPassword = Self.requiresIncomingPassword(for: account)
 
         guard Self.usesLocalStore(account: account, mailbox: mailbox) else {
             await loadFromNetwork(mailbox: mailbox, account: account)
@@ -150,6 +153,7 @@ final class MailboxSyncModel {
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else {
             return
         }
+        guard !needsIncomingPassword else { return }
 
         let generation: Int = completions[account.id, default: 0]
         do {
@@ -171,6 +175,9 @@ final class MailboxSyncModel {
         } catch {
             syncError = error
             brokenAccounts.insert(account.id)
+            if Self.isIncomingAuthenticationFailure(error), !account.incomingPasswordIsSaved {
+                needsIncomingPassword = true
+            }
             return
         }
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -195,6 +202,20 @@ final class MailboxSyncModel {
             selection.append(listed.first { $0.name == mailbox.name } ?? mailbox)
         }
         return selection
+    }
+
+    /// Store the incoming password in memory and retry the load that needed it.
+    func submitIncomingPassword(_ password: String) async {
+        guard let current, !password.isEmpty else { return }
+        var account: Account = current.account
+        let username: String = account.incomingServer?.username ?? account.emailAddress?.value ?? ""
+        account.incomingAuthorization = .basic(user: username, password: password)
+        needsIncomingPassword = false
+        await load(mailbox: current.mailbox, account: account)
+    }
+
+    func dismissIncomingPasswordPrompt() {
+        needsIncomingPassword = false
     }
 
     /// Upgrade a body-only cached message to its complete raw form, so its attachments download on demand.
@@ -223,12 +244,32 @@ final class MailboxSyncModel {
         }
     }
 
+    /// Whether the account cannot sync until the user enters an incoming password that isn't saved.
+    private static func requiresIncomingPassword(for account: Account) -> Bool {
+        guard account.emailProtocol == .pop3, account.authenticationType != .oauth2 else { return false }
+        return !account.incomingPasswordIsSaved && !account.hasIncomingPassword
+    }
+
+    /// Whether the error is the incoming server rejecting the password.
+    private static func isIncomingAuthenticationFailure(_ error: Error) -> Bool {
+        if case POP3Error.authenticationFailed = error {
+            return true
+        }
+        if let error: AccountError = error as? AccountError, case .pop3(let pop3Error) = error,
+            case POP3Error.authenticationFailed = pop3Error
+        {
+            return true
+        }
+        return false
+    }
+
     private func isCurrent(account: Account, mailbox: Mailbox) -> Bool {
         current?.account.id == account.id && current?.mailbox.id == mailbox.id
     }
 
     /// The pre-store path: load the list from the server, falling back to the mailbox cache when that fails.
     private func loadFromNetwork(mailbox: Mailbox, account: Account) async {
+        guard !needsIncomingPassword else { return }
         do {
             let loaded: [Email] = try await account.emails(inMailbox: mailbox)
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -241,6 +282,9 @@ final class MailboxSyncModel {
                 emails = cached
             }
             syncError = AccountError(error) ?? error
+            if Self.isIncomingAuthenticationFailure(error), !account.incomingPasswordIsSaved {
+                needsIncomingPassword = true
+            }
         }
     }
 

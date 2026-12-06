@@ -9,6 +9,17 @@ extension Account {
     /// Whether the incoming password is written to the keychain. Older accounts without the setting save it.
     public var incomingPasswordIsSaved: Bool { savesIncomingPassword ?? true }
 
+    /// Whether an incoming-specific password is available in memory or the keychain.
+    public var hasIncomingPassword: Bool {
+        guard let emailAddress, !emailAddress.value.isEmpty else {
+            return !authorization.password.isEmpty
+        }
+        if Self.incomingPasswords.withLock({ $0[id] }) != nil {
+            return true
+        }
+        return URLCredentialStorage.shared.authorization(for: "incoming:\(emailAddress.value)") != nil
+    }
+
     /// Change whether the incoming password is saved, moving the current password between the keychain and memory.
     ///
     /// - Parameter saved: `true` to write the incoming password to the keychain; `false` to keep it only until the app

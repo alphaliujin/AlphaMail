@@ -180,6 +180,10 @@
 "provider_retention_forever" = "永不删除";
 "provider_retention_days" = "保留天数";
 "save_incoming_password_label" = "保存收件密码";
+"incoming_password_prompt_title" = "需要收件密码";
+"incoming_password_prompt_message" = "收件密码未保存，请输入以收取邮件。";
+"incoming_password_prompt_field" = "收件密码";
+"incoming_password_prompt_submit" = "继续";
 "account_signature_label" = "签名";
 "offline_mail_heading" = "离线邮件";
 "offline_storage_usage" = "已用空间：%1$@";

@@ -197,6 +197,10 @@
 "provider_retention_forever" = "Forever";
 "provider_retention_days" = "For Days";
 "save_incoming_password_label" = "Save Incoming Password";
+"incoming_password_prompt_title" = "Incoming Password Required";
+"incoming_password_prompt_message" = "The incoming password isn't saved. Enter it to receive mail.";
+"incoming_password_prompt_field" = "Incoming Password";
+"incoming_password_prompt_submit" = "Continue";
 "account_signature_label" = "Signature";
 "offline_mail_heading" = "Offline Mail";
 "offline_storage_usage" = "Storage Used: %1$@";

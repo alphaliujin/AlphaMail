@@ -85,6 +85,21 @@ struct AuthorizationTests {
         account.deleteAuthorization()
     }
 
+    @Test func hasIncomingPassword_reflectsMemoryAndSavingSetting() {
+        let address: String = "user-\(UUID().uuidString)@example.com"
+        var account: Account = Account(address)
+        account.savesIncomingPassword = false
+        defer { account.deleteAuthorization() }
+
+        #expect(account.hasIncomingPassword == false)
+
+        account.incomingAuthorization = .basic(user: address, password: "incoming-secret")
+        #expect(account.hasIncomingPassword == true)
+
+        Account.clearIncomingPasswordCache(for: account.id)
+        #expect(account.hasIncomingPassword == false)
+    }
+
     @Test func incomingAuthorization_clearsMemoryCopy_whenAccountIsDeleted() {
         let address: String = "user-\(UUID().uuidString)@example.com"
         var account: Account = Account(address)

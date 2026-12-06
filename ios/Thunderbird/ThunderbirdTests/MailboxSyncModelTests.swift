@@ -309,6 +309,78 @@ struct MailboxSyncModelTests {
         #expect(upgraded?.body?.text == "body")
         #expect(try await store.contentState(for: email) == .complete)
     }
+
+    @Test func model_promptsForIncomingPassword_whenItIsNotSaved() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let address: String = "pop-\(UUID().uuidString)@nsfocus.com"
+        let account: Account = try #require(
+            ProviderPreset.nsfocus.makeAccount(
+                email: address,
+                label: "",
+                outgoingPassword: "outgoing",
+                savesIncomingPassword: false
+            )
+        )
+        defer { account.deleteAuthorization() }
+        Account.clearIncomingPasswordCache(for: account.id)
+        #expect(account.hasIncomingPassword == false)
+
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let calls: Counter = Counter()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in
+                await calls.increment()
+                return MailSync(accountID: account.id, store: store, client: TestSyncClient(uids: []))
+            }
+        )
+
+        await model.load(mailbox: inbox, account: account)
+
+        #expect(model.needsIncomingPassword)
+        #expect(await calls.value == 0)
+    }
+
+    @Test func model_submitIncomingPassword_storesItInMemoryAndRetries() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let address: String = "pop-\(UUID().uuidString)@nsfocus.com"
+        let account: Account = try #require(
+            ProviderPreset.nsfocus.makeAccount(
+                email: address,
+                label: "",
+                outgoingPassword: "outgoing",
+                savesIncomingPassword: false
+            )
+        )
+        defer { account.deleteAuthorization() }
+        Account.clearIncomingPasswordCache(for: account.id)
+
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        let calls: Counter = Counter()
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, _ in
+                await calls.increment()
+                throw AccountError.emailAddressNotSupported
+            }
+        )
+
+        await model.load(mailbox: inbox, account: account)
+        #expect(model.needsIncomingPassword)
+
+        await model.submitIncomingPassword("incoming-secret")
+
+        #expect(model.needsIncomingPassword == false)
+        #expect(await calls.value == 1)
+        let username: String = account.incomingServer?.username ?? ""
+        #expect(account.incomingAuthorization == .basic(user: username, password: "incoming-secret"))
+    }
 }
 
 @MainActor

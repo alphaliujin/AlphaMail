@@ -28,6 +28,7 @@ struct EmailListView: View {
     @State private var path: NavigationPath = NavigationPath()
     @State private var selections: Set<UUID> = []
     @State private var showDrawer: Bool = false
+    @State private var incomingPassword: String = ""
     #if os(iOS)
     @State private var editMode: EditMode = .inactive
     #endif
@@ -274,6 +275,26 @@ struct EmailListView: View {
         .environment(selection)
         .environment(model)
         .error($error)
+        .alert(
+            "incoming_password_prompt_title",
+            isPresented: Binding(
+                get: { model.needsIncomingPassword },
+                set: { if !$0 { model.dismissIncomingPasswordPrompt() } }
+            )
+        ) {
+            SecureField("incoming_password_prompt_field", text: $incomingPassword)
+            Button("cancel_button", role: .cancel) {
+                incomingPassword = ""
+                model.dismissIncomingPasswordPrompt()
+            }
+            Button("incoming_password_prompt_submit") {
+                let password: String = incomingPassword
+                incomingPassword = ""
+                Task { await model.submitIncomingPassword(password) }
+            }
+        } message: {
+            Text("incoming_password_prompt_message")
+        }
     }
 }
 
