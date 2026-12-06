@@ -275,14 +275,14 @@ struct ReadEmailView: View {
     @ToolbarContentBuilder private func realEmailToolbar(_ email: Email) -> some ToolbarContent {
         ToolbarItemGroup(placement: .bottom) {
             NavigationLink {
-                ComposeView(email: email.asReply(all: false))
+                ComposeView(email: email.asReply(all: false), mode: .reply)
             } label: {
                 Image(systemName: "arrowshape.turn.up.left")
             }
             .accessibilityLabel(Text("reply_button"))
 
             NavigationLink {
-                ComposeView(email: email.asForward())
+                ComposeView(email: email.asForward(), mode: .forward)
             } label: {
                 Image(systemName: "arrowshape.turn.up.right")
             }

@@ -173,6 +173,8 @@
 
 //AlphaMail compose
 "compose_title" = "New Message";
+"compose_reply_title" = "Reply";
+"compose_forward_title" = "Forward";
 "send_button" = "Send";
 "compose_sent_title" = "Message sent";
 "compose_failed_title" = "Couldn't send";

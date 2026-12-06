@@ -7,17 +7,26 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// What a compose screen is for, which its navigation title names.
+enum ComposeMode {
+    case new
+    case reply
+    case forward
+}
+
 /// Compose and send a plain-text message.
 struct ComposeView: View {
     /// - Parameters:
     ///   - email: Existing message to reply to or forward. Its subject and addresses prefill the draft.
     ///   - deletingDraft: A draft opened for editing; it's removed after the message is sent.
-    init(email: Email? = nil, deletingDraft: Email? = nil) {
+    ///   - mode: Whether this is a new message, a reply or a forward, for the title.
+    init(email: Email? = nil, deletingDraft: Email? = nil, mode: ComposeMode = .new) {
         let draft: ComposeDraft = ComposeDraft(email)
         _draft = State(initialValue: draft)
         _showsCcBcc = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
         _draftUID = State(initialValue: deletingDraft?.uid)
         self.deletingDraft = deletingDraft
+        self.mode = mode
     }
 
     @Environment(AccountManager.self) private var accountManager
@@ -34,6 +43,16 @@ struct ComposeView: View {
     @State private var draftUID: UID?
     @State private var errorMessage: String?
     private let deletingDraft: Email?
+    private let mode: ComposeMode
+
+    /// The navigation title for the compose mode.
+    private var titleKey: LocalizedStringKey {
+        switch mode {
+        case .new: "compose_title"
+        case .reply: "compose_reply_title"
+        case .forward: "compose_forward_title"
+        }
+    }
 
     /// The account the message is sent from.
     private var selectedAccount: Account? {
@@ -210,7 +229,7 @@ struct ComposeView: View {
                 Text("attachments_header")
             }
         }
-        .navigationTitle("compose_title")
+        .navigationTitle(titleKey)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .leading) {

@@ -156,6 +156,8 @@
 
 //AlphaMail compose
 "compose_title" = "新邮件";
+"compose_reply_title" = "回复邮件";
+"compose_forward_title" = "转发邮件";
 "send_button" = "发送";
 "compose_sent_title" = "邮件已发送";
 "compose_failed_title" = "发送失败";
