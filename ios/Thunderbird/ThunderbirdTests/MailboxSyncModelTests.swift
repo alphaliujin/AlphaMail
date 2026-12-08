@@ -435,6 +435,67 @@ struct MailboxSyncModelTests {
         #expect(model.emails.map(\.subject) == ["C", "B", "A"])
         #expect(!model.hasMore)
     }
+
+    @Test func model_loadMore_skipsRowsAlreadyShown() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.insert(
+            [
+                Email(subject: "A", uid: UID(1), mailboxName: "INBOX"),
+                Email(subject: "B", uid: UID(2), mailboxName: "INBOX"),
+                Email(subject: "C", uid: UID(3), mailboxName: "INBOX"),
+                Email(subject: "D", uid: UID(4), mailboxName: "INBOX")
+            ],
+            in: inbox
+        )
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            pageSize: 2
+        )
+        await model.load(mailbox: inbox, account: account)
+        #expect(model.emails.map(\.subject) == ["D", "C"])
+
+        try await store.insert([Email(subject: "E", uid: UID(5), mailboxName: "INBOX")], in: inbox)
+        await model.loadMore()
+
+        #expect(model.emails.map(\.subject) == ["D", "C", "B"])
+    }
+
+    @Test func model_receive_keepsLoadedWindow() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account: Account = Account("me@example.com")
+        let store: MailStore = try MailStore(accountID: account.id, directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.insert(
+            [
+                Email(subject: "A", uid: UID(1), mailboxName: "INBOX"),
+                Email(subject: "B", uid: UID(2), mailboxName: "INBOX"),
+                Email(subject: "C", uid: UID(3), mailboxName: "INBOX")
+            ],
+            in: inbox
+        )
+        let client: TestSyncClient = TestSyncClient(uids: [UID(1), UID(2), UID(3)])
+        let model: MailboxSyncModel = MailboxSyncModel(
+            store: { _ in store },
+            notify: { _, _, _ in },
+            syncFactory: { _, store in MailSync(accountID: account.id, store: store, client: client) },
+            pageSize: 2
+        )
+        await model.load(mailbox: inbox, account: account)
+        await model.loadMore()
+        #expect(model.emails.map(\.subject) == ["C", "B", "A"])
+
+        client.uids = [UID(1), UID(2), UID(3), UID(4)]
+        await model.receive(mailbox: inbox, account: account)
+
+        #expect(model.emails.map(\.subject) == ["Message 4", "C", "B"])
+        #expect(model.hasMore)
+    }
 }
 
 @MainActor

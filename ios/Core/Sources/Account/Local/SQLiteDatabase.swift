@@ -48,8 +48,10 @@ public final class SQLiteDatabase: @unchecked Sendable {
         }
         sqlite3_busy_timeout(database, 5_000)
         handle = Mutex(database)
-        _ = try? query("PRAGMA journal_mode=WAL")
-        _ = try? query("PRAGMA synchronous=NORMAL")
+        let mode: [[SQLiteValue]]? = try? query("PRAGMA journal_mode=WAL")
+        if case .text("wal")? = mode?.first?.first {
+            _ = try? query("PRAGMA synchronous=NORMAL")
+        }
     }
 
     deinit {

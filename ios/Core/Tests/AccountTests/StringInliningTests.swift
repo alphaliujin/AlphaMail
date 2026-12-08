@@ -39,4 +39,12 @@ struct StringInliningTests {
 
         #expect(result == html)
     }
+
+    @Test func inlining_cutsAtUTF8Boundary() {
+        let html: String = String(repeating: "aé", count: 8)
+        let result: String = html.inlining("a", with: "xx", outputLimit: 3)
+
+        #expect(result.utf8.count <= 3)
+        #expect(!result.unicodeScalars.contains { $0 == "\u{FFFD}" })
+    }
 }

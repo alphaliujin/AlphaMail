@@ -204,12 +204,13 @@ final class MailboxSyncModel {
             return
         }
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
+        let window: Int = max(emails.count, pageSize)
         if Self.usesLocalStore(account: account, mailbox: mailbox),
-            let reloaded: [Email] = try? await store.messages(in: mailbox, limit: pageSize),
+            let reloaded: [Email] = try? await store.messages(in: mailbox, limit: window),
             !reloaded.isEmpty || syncError == nil
         {
             emails = reloaded
-            hasMore = reloaded.count == pageSize
+            hasMore = reloaded.count == window
             isShowingCachedMail = false
         }
     }
@@ -225,7 +226,8 @@ final class MailboxSyncModel {
             return
         }
         guard isCurrent(account: current.account, mailbox: current.mailbox), !Task.isCancelled else { return }
-        emails.append(contentsOf: next)
+        let shown: Set<String> = Set(emails.map(\.id))
+        emails.append(contentsOf: next.filter { !shown.contains($0.id) })
         hasMore = next.count == pageSize
     }
 
@@ -451,11 +453,12 @@ final class MailboxSyncModel {
         {
             notify(inbox, current.account, current.mailbox)
         }
-        if let reloaded: [Email] = try? await store.messages(in: current.mailbox, limit: pageSize),
+        let window: Int = max(emails.count, pageSize)
+        if let reloaded: [Email] = try? await store.messages(in: current.mailbox, limit: window),
             error == nil || !reloaded.isEmpty
         {
             emails = reloaded
-            hasMore = reloaded.count == pageSize
+            hasMore = reloaded.count == window
             isShowingCachedMail = false
         }
     }

@@ -112,14 +112,16 @@ struct EmailListView: View {
             return
         }
         guard let account: Account else { return }
+        let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
         do {
             try await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            let mailbox: Mailbox = selection.mailbox ?? Mailbox("INBOX", role: .inbox)
             searchResults = try await account.search(query, in: mailbox)
         } catch is CancellationError {
         } catch {
-            searchResults = model.emails.filter { $0.matches(query) }
+            let stored: [Email] = (try? await account.mailStore.search(query, in: mailbox)) ?? []
+            let ids: Set<String> = Set(stored.map(\.id))
+            searchResults = stored + model.emails.filter { !ids.contains($0.id) && $0.matches(query) }
         }
     }
 

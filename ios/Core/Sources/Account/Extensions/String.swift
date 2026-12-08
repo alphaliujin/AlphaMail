@@ -41,7 +41,7 @@ extension String {
         return string
     }
 
-    private func inlining(_ link: String, with replacement: String) -> Self {
+    func inlining(_ link: String, with replacement: String, outputLimit: Int = Self.inliningOutputLimit) -> Self {
         guard !link.isEmpty, link.utf8.count <= Self.inliningLinkLimit else {
             return self
         }
@@ -52,7 +52,7 @@ extension String {
             let range: Range<Substring.Index> = remainder.range(of: link)
         {
             result += remainder[..<range.lowerBound]
-            guard result.utf8.count + replacement.utf8.count <= Self.inliningOutputLimit else {
+            guard result.utf8.count + replacement.utf8.count <= outputLimit else {
                 break
             }
             result += replacement
@@ -60,10 +60,15 @@ extension String {
             replacements += 1
         }
         result += remainder
-        guard result.utf8.count > Self.inliningOutputLimit else {
+        let utf8: String.UTF8View = result.utf8
+        guard utf8.count > outputLimit else {
             return result
         }
-        return Self(decoding: result.utf8.prefix(Self.inliningOutputLimit), as: UTF8.self)
+        var end: Int = outputLimit
+        while end > 0, String(bytes: utf8.prefix(end), encoding: .utf8) == nil {
+            end -= 1
+        }
+        return Self(decoding: utf8.prefix(end), as: UTF8.self)
     }
 
     /// A name/value pair representing a single HTML attribute.
