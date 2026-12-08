@@ -42,6 +42,7 @@ struct ComposeView: View {
     @State private var showFileImporter: Bool = false
     @State private var draftUID: UID?
     @State private var errorMessage: String?
+    @State private var attachmentLoadTask: Task<Void, Never>?
     private let deletingDraft: Email?
     private let mode: ComposeMode
 
@@ -85,10 +86,7 @@ struct ComposeView: View {
     /// Build the message and send it through the account's SMTP server.
     private func send() async {
         guard let account: Account = selectedAccount else { return }
-        guard case .basic = account.authorization else {
-            errorMessage = ComposeDraftError.noPassword.errorDescription
-            return
-        }
+        await attachmentLoadTask?.value
         isSending = true
         defer { isSending = false }
         do {
@@ -107,10 +105,7 @@ struct ComposeView: View {
     /// Save the current message to the Drafts mailbox.
     private func saveDraft() async {
         guard let account: Account = selectedAccount else { return }
-        guard case .basic = account.authorization else {
-            errorMessage = ComposeDraftError.noPassword.errorDescription
-            return
-        }
+        await attachmentLoadTask?.value
         isSavingDraft = true
         defer { isSavingDraft = false }
         do {
@@ -123,19 +118,9 @@ struct ComposeView: View {
         }
     }
 
-    private func addAttachment(_ url: URL) {
-        let accessed: Bool = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
+    private func addAttachment(_ url: URL) async {
         do {
-            let data: Data = try Data(contentsOf: url)
-            guard data.count <= ComposeDraft.attachmentLimitBytes else {
-                errorMessage = NSLocalizedString("compose_error_attachment_too_large", comment: "")
-                return
-            }
+            let data: Data = try await ComposeAttachmentLoader.load(url: url, limit: ComposeDraft.attachmentLimitBytes)
             draft.attachments.append(ComposeAttachment(filename: url.lastPathComponent, data: data))
         } catch {
             errorMessage = error.localizedDescription
@@ -290,8 +275,10 @@ struct ComposeView: View {
         ) { result in
             switch result {
             case .success(let urls):
-                for url in urls {
-                    addAttachment(url)
+                attachmentLoadTask = Task {
+                    for url in urls {
+                        await addAttachment(url)
+                    }
                 }
             case .failure(let error):
                 errorMessage = error.localizedDescription

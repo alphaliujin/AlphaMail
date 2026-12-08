@@ -42,6 +42,7 @@ struct ReadEmailView: View {
     @State private var error: Error?
     @State private var pendingDelete: Email?
     @State private var remoteContentMessageID: String?
+    @State private var renderCache: HTMLRenderCache = HTMLRenderCache()
     private let tempEmail: TempEmail?
 
     private var account: Account? {
@@ -138,7 +139,7 @@ struct ReadEmailView: View {
                         Divider()
                     }
                     if remoteContentMessageID != email.id,
-                        let bodyHTML: String = email.body?.html(),
+                        let bodyHTML: String = email.body?.html(.none),
                         EmailHTML.hasRemoteContent(bodyHTML)
                     {
                         Button("show_remote_content_button") {
@@ -148,10 +149,10 @@ struct ReadEmailView: View {
                         Divider()
                     }
                     WebView(
-                        htmlString: EmailHTML.document(
-                            html: email.body?.html(),
-                            text: email.body?.text,
-                            allowRemote: remoteContentMessageID == email.id
+                        htmlString: renderCache.document(
+                            id: email.id,
+                            allowRemote: remoteContentMessageID == email.id,
+                            body: email.body
                         )
                     )
                 }
@@ -466,7 +467,7 @@ struct WebView: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
-        view.loadHTMLString(htmlString, baseURL: nil)
+        context.coordinator.load(htmlString, in: view)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -493,7 +494,7 @@ struct WebView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
-        view.loadHTMLString(htmlString, baseURL: nil)
+        context.coordinator.load(htmlString, in: view)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -509,11 +510,22 @@ struct WebView: UIViewRepresentable {
 
 /// Keeps the web view on the message itself and opens links in the user's browser or mail app.
 final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private var lastHTML: String?
+
+    /// Loads `html` only when it differs from the last document, so unrelated state changes don't reload the reader.
+    func load(_ html: String, in view: WKWebView) {
+        guard html != lastHTML else {
+            return
+        }
+        lastHTML = html
+        view.loadHTMLString(html, baseURL: nil)
+    }
+
     // MARK: WKNavigationDelegate
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
         guard let url: URL = navigationAction.request.url else {
             decisionHandler(.allow)
@@ -522,7 +534,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let scheme: String = url.scheme?.lowercased() ?? ""
         guard scheme == "about" || scheme == "data" else {
             decisionHandler(.cancel)
-            if navigationAction.navigationType == .linkActivated {
+            if navigationAction.navigationType == .linkActivated, EmailHTML.isAllowedLink(url) {
                 openExternally(url)
             }
             return
@@ -538,7 +550,8 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if navigationAction.navigationType == .linkActivated,
-            let url: URL = navigationAction.request.url
+            let url: URL = navigationAction.request.url,
+            EmailHTML.isAllowedLink(url)
         {
             openExternally(url)
         }
@@ -546,6 +559,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 }
 
+@MainActor
 private func openExternally(_ url: URL) {
     #if os(iOS)
     UIApplication.shared.open(url)

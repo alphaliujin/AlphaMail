@@ -21,16 +21,49 @@ extension String {
         return string
     }
 
+    /// The longest attachment link that is inlined, in bytes.
+    private static let inliningLinkLimit: Int = 512
+    /// The most occurrences of one link that are inlined.
+    private static let inliningReplacementLimit: Int = 1_000
+    /// The largest document inlining produces, in bytes.
+    private static let inliningOutputLimit: Int = 20 * 1024 * 1024
+
     /// Returns a copy of the string with a single attachment's links inlined as a data URL.
     ///
     /// - Parameter attachment: The attachment whose links should be replaced.
     /// - Returns: A new string with occurrences of the attachment links replaced by a `data:` URL.
     func inlining(attachment: EmailAttachment) -> Self {
+        let replacement: Self = URL(attachment: attachment).absoluteString
         var string: Self = self
         for link in attachment.links {
-            string = string.replacingOccurrences(of: link, with: URL(attachment: attachment).absoluteString)
+            string = string.inlining(link, with: replacement)
         }
         return string
+    }
+
+    private func inlining(_ link: String, with replacement: String) -> Self {
+        guard !link.isEmpty, link.utf8.count <= Self.inliningLinkLimit else {
+            return self
+        }
+        var result: Self = ""
+        var remainder: Substring = self[...]
+        var replacements: Int = 0
+        while replacements < Self.inliningReplacementLimit,
+            let range: Range<Substring.Index> = remainder.range(of: link)
+        {
+            result += remainder[..<range.lowerBound]
+            guard result.utf8.count + replacement.utf8.count <= Self.inliningOutputLimit else {
+                break
+            }
+            result += replacement
+            remainder = remainder[range.upperBound...]
+            replacements += 1
+        }
+        result += remainder
+        guard result.utf8.count > Self.inliningOutputLimit else {
+            return result
+        }
+        return Self(decoding: result.utf8.prefix(Self.inliningOutputLimit), as: UTF8.self)
     }
 
     /// A name/value pair representing a single HTML attribute.

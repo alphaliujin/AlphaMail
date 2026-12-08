@@ -5,6 +5,7 @@
 import Foundation
 @testable import IMAP
 import MIME
+import NIOSSL
 import Testing
 
 struct IMAPClientTests {
@@ -104,5 +105,9 @@ struct IMAPClientTests {
 
         try await client.logout()
         try? client.disconnect()
+    }
+
+    @Test func tlsConfiguration_requiresTLS12() {
+        #expect(NIOSSLContext.tlsConfiguration.minimumTLSVersion == .tlsv12)
     }
 }

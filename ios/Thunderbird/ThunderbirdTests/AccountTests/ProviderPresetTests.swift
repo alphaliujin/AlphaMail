@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Account
+import Autoconfiguration
 import Foundation
 import Testing
 
@@ -147,5 +148,17 @@ struct ProviderPresetTests {
     @Test func defaultsToSavingIncomingPassword_isTrueForOtherProviders() {
         #expect(ProviderSetupView.defaultsToSavingIncomingPassword(for: .qq) == true)
         #expect(ProviderSetupView.defaultsToSavingIncomingPassword(for: .gmail) == true)
+    }
+
+    @Test func provider_gmailOAuthClientNotReady_disablesEntry() {
+        let registered: Bool = OAuth2.Configuration.google.clientID != OAuth2.Configuration.googleBuiltInClientID
+
+        #expect(ProviderPreset.gmail.canStartOAuth == registered)
+        #expect(ProviderPreset.gmail.isAvailable == registered)
+    }
+
+    @Test func provider_passwordProvider_isAvailable() {
+        #expect(ProviderPreset.qq.canStartOAuth)
+        #expect(ProviderPreset.qq.isAvailable)
     }
 }

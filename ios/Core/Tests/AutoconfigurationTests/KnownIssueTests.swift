@@ -69,8 +69,7 @@ struct KnownIssueTests {
 
     //Expect: Send a `state` parameter.
     //Case: When building the authorization URL for a sign-in (RFC 8252, section 8.9).
-    @Test(.bug("https://github.com/thunderbird/thunderbird-ios/issues/663", "OAuth: the sign-in callback isn't validated (no state, redirect URI not compared, error ignored)"))
-    func authURL_includesState_whenBuildingAuthorizationRequest() throws {
+    @Test func authURL_includesState() throws {
         // Arrange
         let configuration = try OAuth2.Configuration(
             authURI: "https://example.com/auth",
@@ -82,12 +81,15 @@ struct KnownIssueTests {
         )
 
         // Act
-        let url = configuration.authURL(pkce: OAuth2.PKCE())
-        let actual = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "state" && !($0.value ?? "").isEmpty }
+        let state: String = OAuth2.randomState()
+        let url = configuration.authURL(pkce: OAuth2.PKCE(), state: state)
+        let actual = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value
 
         // Assert
-        withKnownIssue("Tracked in #663") {
-            #expect(actual == true)
-        }
+        #expect(actual == state)
+    }
+
+    @Test func authURL_stateIsRandom() {
+        #expect(OAuth2.randomState() != OAuth2.randomState())
     }
 }

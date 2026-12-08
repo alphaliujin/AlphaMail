@@ -165,7 +165,6 @@ final class ComposeDraft {
 enum ComposeDraftError: LocalizedError, Equatable {
     case noSender
     case noRecipients
-    case noPassword
     case attachmentTooLarge
 
     // MARK: LocalizedError
@@ -173,7 +172,6 @@ enum ComposeDraftError: LocalizedError, Equatable {
         switch self {
         case .noSender: NSLocalizedString("compose_error_no_sender", comment: "")
         case .noRecipients: NSLocalizedString("compose_error_no_recipients", comment: "")
-        case .noPassword: NSLocalizedString("compose_error_no_password", comment: "")
         case .attachmentTooLarge: NSLocalizedString("compose_error_attachment_too_large", comment: "")
         }
     }

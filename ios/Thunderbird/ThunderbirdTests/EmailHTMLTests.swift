@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 @testable import Thunderbird
+import Foundation
 import Testing
 
 struct EmailHTMLTests {
@@ -71,5 +72,20 @@ struct EmailHTMLTests {
     @Test func hasRemoteContent_ignoresLocalAndDataResources() {
         #expect(!EmailHTML.hasRemoteContent("<img src=\"data:image/png;base64,AAAA\">"))
         #expect(!EmailHTML.hasRemoteContent("<p>Hello</p>"))
+    }
+
+    @Test func isAllowedLink_acceptsWebAndMailSchemes() {
+        for string in ["https://example.com", "http://example.com/a", "mailto:a@example.com", "HTTPS://example.com"] {
+            #expect(EmailHTML.isAllowedLink(URL(string: string)!))
+        }
+    }
+
+    @Test func isAllowedLink_rejectsCustomAndFileSchemes() {
+        for string in [
+            "file:///etc/passwd", "tel:+15551234", "javascript:alert(1)", "data:text/html,x",
+            "message://abc%40example.com"
+        ] {
+            #expect(!EmailHTML.isAllowedLink(URL(string: string)!))
+        }
     }
 }

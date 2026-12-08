@@ -54,8 +54,9 @@ public struct OAuth2: Decodable {
         /// - Parameters:
         ///   - hint: Email address to prepopulate as `login_hint`. Omitted when `nil` or empty.
         ///   - pkce: PKCE pair whose challenge is sent; keep it to complete ``tokenURL(_:pkce:)``.
+        ///   - state: Opaque value the provider must return in the callback. Omitted when `nil` or empty.
         /// - Returns: The authorization endpoint URL with the request parameters as query items.
-        public func authURL(hint: String? = nil, pkce: PKCE) -> URL {
+        public func authURL(hint: String? = nil, pkce: PKCE, state: String? = nil) -> URL {
             var components: URLComponents = URLComponents(string: authURI)!  // Validated during init
             var queryItems: [URLQueryItem] = [
                 URLQueryItem(name: "client_id", value: clientID),
@@ -67,6 +68,9 @@ public struct OAuth2: Decodable {
             ]
             if let hint, !hint.isEmpty {  // Prepopulate email address for specific user
                 queryItems.append(URLQueryItem(name: "login_hint", value: hint))
+            }
+            if let state, !state.isEmpty {
+                queryItems.append(URLQueryItem(name: "state", value: state))
             }
             components.setQueryItemsEncodingPlus(queryItems)
             return components.url!
@@ -180,6 +184,15 @@ public struct OAuth2: Decodable {
     ///
     /// Set once at launch, before any lookups; access is not synchronized.
     nonisolated(unsafe) public static var configurations: [Configuration] = []
+
+    /// A random `state` value for one authorization request, which the callback must return unchanged.
+    public static func randomState() -> String {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<32).map { _ in
+            UInt8.random(in: UInt8.min...UInt8.max, using: &generator)
+        }
+        return Data(bytes).base64URLEncodedString()
+    }
 
     /// Find the configured OAuth2 setup for an email address by matching its MX hosts against ``configurations``.
     ///

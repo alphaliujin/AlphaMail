@@ -52,6 +52,9 @@ public enum ContentKey {
 /// such as raw messages and bodies, is tracked in the `contents` table and shared by every row with the same
 /// ``ContentKey``. Message files are not managed here.
 public actor MailStore {
+    /// The most content one account keeps on disk before the least recently used content is evicted.
+    public static let defaultContentLimit: Int = 2 * 1024 * 1024 * 1024
+
     private static let storedFlags: [(flag: Flag, bit: Int64)] = [
         (.seen, 1 << 0),
         (.flagged, 1 << 1),
@@ -82,6 +85,7 @@ public actor MailStore {
         )
         """,
         "CREATE INDEX IF NOT EXISTS messages_received ON messages(account_id, mailbox, received DESC)",
+        "CREATE INDEX IF NOT EXISTS messages_content_key ON messages(account_id, content_key)",
         """
         CREATE TABLE IF NOT EXISTS contents (
           account_id TEXT NOT NULL, content_key TEXT NOT NULL,
@@ -115,9 +119,20 @@ public actor MailStore {
             .appendingPathComponent("Accounts", isDirectory: true)
             .appendingPathComponent(accountID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var excluded: URLResourceValues = URLResourceValues()
+        excluded.isExcludedFromBackup = true
+        var accountDirectory: URL = directory
+        try? accountDirectory.setResourceValues(excluded)
         self.accountID = accountID.uuidString
         self.directory = directory
-        self.database = try SQLiteDatabase(path: directory.appendingPathComponent("AlphaMail.sqlite"))
+        let databaseURL: URL = directory.appendingPathComponent("AlphaMail.sqlite")
+        self.database = try SQLiteDatabase(path: databaseURL)
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: databaseURL.path(percentEncoded: false)
+        )
+        #endif
         for statement in Self.schema {
             try database.execute(statement)
         }
@@ -253,7 +268,7 @@ public actor MailStore {
     /// Only headers are restored: `body` is `nil`, labels and the blob id are empty, and only the standard
     /// seen, flagged, answered, deleted and draft flags are kept. A POP3 message's row restores the UIDL as its id, so
     /// actions taken on the list reach the same message on the server.
-    public func messages(in mailbox: Mailbox) throws -> [Email] {
+    public func messages(in mailbox: Mailbox, limit: Int = Int.max, offset: Int = 0) throws -> [Email] {
         try preparePOP3Mapping()
         let uidValidity: UIDValidity? = try self.mailbox(named: mailbox.name)?.uidValidity
         let rows: [[SQLiteValue]] = try database.query(
@@ -265,8 +280,14 @@ public actor MailStore {
               ON pm.account_id = m.account_id AND pm.mailbox = m.mailbox AND pm.uid = m.uid
             WHERE m.account_id = ? AND m.mailbox = ?
             ORDER BY m.received DESC, m.uid DESC
+            LIMIT ? OFFSET ?
             """,
-            [.text(accountID), .text(mailbox.name)]
+            [
+                .text(accountID),
+                .text(mailbox.name),
+                .integer(Int64(limit)),
+                .integer(Int64(offset))
+            ]
         )
         return rows.map {
             email(from: Array($0.prefix(9)), in: mailbox, uidValidity: uidValidity, id: $0[9].text)

@@ -83,8 +83,11 @@ enum ProviderPreset: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// Whether the provider can be added.
-    var isAvailable: Bool { true }
+    /// Whether the provider can be added. OAuth2 providers need a client ID registered for this app's redirect URI.
+    var isAvailable: Bool { canStartOAuth }
+
+    /// Whether OAuth2 sign-in can finish for this provider.
+    var canStartOAuth: Bool { !requiresOAuth || !oauthClientNeedsRegistration }
 
     /// Localization key for the provider name.
     var titleKey: String {

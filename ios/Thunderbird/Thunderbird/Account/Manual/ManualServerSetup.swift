@@ -23,8 +23,8 @@ struct ManualServerSetup: View {
         self.manualConfig = loginDetails.inProgressAccount != nil
         self.incomingServer = tempAccount.incomingServer?.clone() ?? Server(.imap)
         self.outgoingServer = tempAccount.outgoingServer?.clone() ?? Server(.smtp)
-        self.inSelectedSecurity = tempAccount.incomingServer?.connectionSecurity == .tls
-        self.outSelectedSecurity = tempAccount.outgoingServer?.connectionSecurity == .tls
+        self.inSelectedSecurity = (tempAccount.incomingServer?.connectionSecurity ?? .tls) == .tls
+        self.outSelectedSecurity = (tempAccount.outgoingServer?.connectionSecurity ?? .tls) == .tls
         self.incomingHostname = tempAccount.incomingServer?.hostname ?? ""
         self.incomingPort = tempAccount.incomingServer?.port
         self.outGoingHostname = tempAccount.outgoingServer?.hostname ?? ""

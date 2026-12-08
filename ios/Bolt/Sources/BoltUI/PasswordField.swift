@@ -19,14 +19,13 @@ public struct PasswordField: View {
     // MARK: View
     public var body: some View {
         HStack(spacing: 10.0) {
-            ZStack(alignment: .trailing) {
+            if isSecure {
                 SecureField(titleKey, text: $text)
                     .monospaced()
-                    .opacity(isSecure ? 1.0 : 0.0)
+            } else {
                 TextField(titleKey, text: $text)
                     .autoFormattingDisabled()
                     .monospaced()
-                    .opacity(isSecure ? 0.0 : 1.0)
             }
             Button(action: {
                 isSecure.toggle()

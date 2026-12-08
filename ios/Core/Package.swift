@@ -133,6 +133,7 @@ let package: Package = Package(
             dependencies: [
                 .product(name: "NIOEmbedded", package: "swift-nio"),
                 .product(name: "NIOIMAP", package: "swift-nio-imap"),
+                .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 "IMAP"
             ]),
         .target(
@@ -181,6 +182,7 @@ let package: Package = Package(
         .testTarget(
             name: "SMTPTests",
             dependencies: [
+                .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 "SMTP"
             ])
     ])

@@ -140,6 +140,10 @@ struct EmailListView: View {
                     .listRowSeparator(.hidden)
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityHidden(showDrawer)
+                    .onAppear {
+                        guard searchResults == nil, email.id == displayedEmails.last?.id else { return }
+                        Task { await model.loadMore() }
+                    }
                     .swipeActions(edge: .trailing) {
                         if model.syncError == nil, !model.isShowingCachedMail {
                             if availability.canDelete {

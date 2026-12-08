@@ -211,10 +211,3 @@ final class SendHandler: ChannelInboundHandler, @unchecked Sendable {
         context.close(promise: nil)
     }
 }
-
-/// Extends `NIOSSLContext` with the client context used after `STARTTLS`.
-private extension NIOSSLContext {
-    /// A client TLS context with the default configuration, which verifies the server's certificate. It's the same as
-    /// the one in `SMTPClient.swift`.
-    static var ssl: Self { try! Self(configuration: .makeClientConfiguration()) }
-}

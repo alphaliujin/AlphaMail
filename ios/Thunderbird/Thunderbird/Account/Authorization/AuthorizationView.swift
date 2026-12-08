@@ -36,9 +36,18 @@ struct AuthorizationView: View {
                 OAuthButton($account, error: $error)
             case .password:
                 PasswordField("account_server_settings_authentication_password_cleartext", text: $password)
-                    // TODO: Store the password when the account is saved, not on every keystroke, and skip an empty password (#606).
-                    .onChange(of: password) { account.password = password }
+                    // TODO: Store the password when the account is saved, rather than debouncing here (#606).
+                    .task(id: password) {
+                        guard !password.isEmpty else { return }
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard !Task.isCancelled else { return }
+                        account.password = password
+                    }
                     .onAppear { password = account.password }
+                    .onDisappear {
+                        guard !password.isEmpty, password != account.password else { return }
+                        account.password = password
+                    }
             case .none:
                 EmptyView()
             }

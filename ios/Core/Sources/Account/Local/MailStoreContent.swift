@@ -298,6 +298,11 @@ extension MailStore {
 
     /// Delete the least recently accessed content files until their total size is within `limit`.
     ///
+    /// Evict cached content until the account's cache is back under the default limit.
+    public func enforceContentLimit(exceeding limit: Int = MailStore.defaultContentLimit) throws {
+        try? evictIfNeeded(exceeding: limit)
+    }
+
     /// Evicted content is reset to ``ContentState/metadata``; the message's metadata rows are kept.
     ///
     /// - Parameter limit: The number of bytes to keep.

@@ -57,6 +57,14 @@ enum EmailHTML {
         return expression.firstMatch(in: html, range: range) != nil
     }
 
+    /// Whether a link in a message may be opened outside the reader.
+    static func isAllowedLink(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "http", "https", "mailto": true
+        default: false
+        }
+    }
+
     private static func removingRemoteSources(from html: String) -> String {
         guard
             let expression: NSRegularExpression = try? NSRegularExpression(

@@ -25,6 +25,9 @@ private struct MailboxSyncFailure: LocalizedError {
 @Observable
 final class MailboxSyncModel {
     private(set) var emails: [Email] = []
+    /// Whether more messages exist beyond the page shown.
+    private(set) var hasMore: Bool = false
+    private var isLoadingMore: Bool = false
     private(set) var progress: (synced: Int, total: Int)?
     private(set) var syncError: Error?
     /// Whether the user must enter the incoming password before this account can receive mail.
@@ -63,6 +66,7 @@ final class MailboxSyncModel {
     private let notify: NotifyHandler
     private let syncFactory: SyncFactory
     private let mailboxesProvider: MailboxesProvider
+    private let pageSize: Int
 
     private var current: Current?
     private var syncs: [UUID: MailSync] = [:]
@@ -81,12 +85,14 @@ final class MailboxSyncModel {
             NewMailNotifier.shared.observe(emails, account: account, mailbox: mailbox)
         },
         syncFactory: @escaping SyncFactory = MailboxSyncModel.makeSync,
-        mailboxes: @escaping MailboxesProvider = { try await $0.mailboxes() }
+        mailboxes: @escaping MailboxesProvider = { try await $0.mailboxes() },
+        pageSize: Int = 200
     ) {
         self.storeProvider = store
         self.notify = notify
         self.syncFactory = syncFactory
         self.mailboxesProvider = mailboxes
+        self.pageSize = pageSize
         self.deletionObserver = NotificationCenter.default.addObserver(
             forName: AccountManagerNotification.didDeleteAccount,
             object: nil,
@@ -116,6 +122,7 @@ final class MailboxSyncModel {
             if current?.account.id == account.id {
                 current = nil
                 emails = []
+                hasMore = false
                 progress = nil
                 syncError = nil
                 isShowingCachedMail = false
@@ -126,6 +133,7 @@ final class MailboxSyncModel {
         syncError = nil
         progress = nil
         isShowingCachedMail = false
+        hasMore = false
         lastProgressUpdate = nil
         needsIncomingPassword = false
 
@@ -136,9 +144,11 @@ final class MailboxSyncModel {
 
         do {
             let store: MailStore = try storeProvider(account)
-            let stored: [Email] = try await store.messages(in: mailbox)
+            try? await store.refreshStoredHeaders()
+            let stored: [Email] = try await store.messages(in: mailbox, limit: pageSize)
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
             emails = stored
+            hasMore = stored.count == pageSize
             if stored.isEmpty {
                 let cached: [Email] = await account.mailboxCache.emails(for: mailbox)
                 guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -146,11 +156,6 @@ final class MailboxSyncModel {
                     emails = cached
                     isShowingCachedMail = true
                 }
-            }
-            try? await store.refreshStoredHeaders()
-            guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
-            if let refreshed: [Email] = try? await store.messages(in: mailbox), !refreshed.isEmpty {
-                emails = refreshed
             }
         } catch {
             guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
@@ -187,6 +192,7 @@ final class MailboxSyncModel {
                 return
             }
             await waitForCompletion(accountID: account.id, after: generation)
+            try? await store.enforceContentLimit()
         } catch is CancellationError {
             return
         } catch {
@@ -199,11 +205,28 @@ final class MailboxSyncModel {
         }
         guard isCurrent(account: account, mailbox: mailbox), !Task.isCancelled else { return }
         if Self.usesLocalStore(account: account, mailbox: mailbox),
-            let reloaded: [Email] = try? await store.messages(in: mailbox), !reloaded.isEmpty || syncError == nil
+            let reloaded: [Email] = try? await store.messages(in: mailbox, limit: pageSize),
+            !reloaded.isEmpty || syncError == nil
         {
             emails = reloaded
+            hasMore = reloaded.count == pageSize
             isShowingCachedMail = false
         }
+    }
+
+    /// Append the next page of the mailbox's cached list.
+    func loadMore() async {
+        guard hasMore, !isLoadingMore, let current, !deletedAccounts.contains(current.account.id) else { return }
+        guard let store: MailStore = try? storeProvider(current.account) else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        guard let next: [Email] = try? await store.messages(in: current.mailbox, limit: pageSize, offset: emails.count)
+        else {
+            return
+        }
+        guard isCurrent(account: current.account, mailbox: current.mailbox), !Task.isCancelled else { return }
+        emails.append(contentsOf: next)
+        hasMore = next.count == pageSize
     }
 
     /// The mailboxes a sync covers: the default selection of the server's listed mailboxes.
@@ -424,12 +447,15 @@ final class MailboxSyncModel {
             return
         }
         if error == nil, current.mailbox.role == .inbox,
-            let inbox: [Email] = try? await store.messages(in: current.mailbox)
+            let inbox: [Email] = try? await store.messages(in: current.mailbox, limit: pageSize)
         {
             notify(inbox, current.account, current.mailbox)
         }
-        if let reloaded: [Email] = try? await store.messages(in: current.mailbox), error == nil || !reloaded.isEmpty {
+        if let reloaded: [Email] = try? await store.messages(in: current.mailbox, limit: pageSize),
+            error == nil || !reloaded.isEmpty
+        {
             emails = reloaded
+            hasMore = reloaded.count == pageSize
             isShowingCachedMail = false
         }
     }

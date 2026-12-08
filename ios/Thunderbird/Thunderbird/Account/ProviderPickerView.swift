@@ -69,9 +69,10 @@ private struct ProviderCard: View {
             Text(LocalizedStringKey(provider.titleKey))
                 .font(.headline)
                 .multilineTextAlignment(.center)
-            Text(LocalizedStringKey(provider.subtitleKey))
+            Text(LocalizedStringKey(provider.isAvailable ? provider.subtitleKey : "oauth_client_registration_needed"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 84)
         .padding(8)

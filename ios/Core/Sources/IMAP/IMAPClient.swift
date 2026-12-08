@@ -609,8 +609,15 @@ final class AppendHandler: ChannelInboundHandler, RemovableChannelHandler, @unch
     }
 }
 
-private extension NIOSSLContext {
-    static var ssl: Self { try! Self(configuration: .makeClientConfiguration()) }
+extension NIOSSLContext {
+    /// The client TLS configuration, which requires TLS 1.2 or newer.
+    static var tlsConfiguration: TLSConfiguration {
+        var configuration: TLSConfiguration = .makeClientConfiguration()
+        configuration.minimumTLSVersion = .tlsv12
+        return configuration
+    }
+
+    static var ssl: Self { try! Self(configuration: tlsConfiguration) }
 }
 
 private func TLSClientHandler(serverHostname: String? = nil) throws -> NIOSSLClientHandler {

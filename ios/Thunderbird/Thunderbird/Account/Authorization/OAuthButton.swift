@@ -54,15 +54,16 @@ struct OAuthButton: View {
             guard let authConfig else {
                 throw AccountError.emailAddressNotSupported
             }
-            // TODO: Send an OAuth2 `state` parameter and check it on the callback. PKCE covers most of the risk.
+            // TODO: Compare the callback's redirect URI with the requested one, and surface provider errors (#663).
             let pkce: OAuth2.PKCE = OAuth2.PKCE()
+            let state: String = OAuth2.randomState()
             // Listen for the provider's own redirect scheme. Microsoft's (`msauth.org.alphamail.ios`) differs from
             // the app's first URL scheme and therefore would not trigger the callback.
             let authURL: URL = try await webAuthenticationSession.authenticate(
-                using: authConfig.authURL(hint: emailAddress.value, pkce: pkce),
+                using: authConfig.authURL(hint: emailAddress.value, pkce: pkce, state: state),
                 callback: .customScheme(authConfig.callbackScheme), additionalHeaderFields: [:]
             )
-            let code: String = try authURL.code
+            let code: String = try authURL.code(matching: state)
             await getToken(code: code, pkce: pkce)
             action()
         } catch {
@@ -171,17 +172,16 @@ private extension URL {
     // TODO: Link to this article from the OAuth2 sign-in error, or remove it.
     static let help: Self = Self(string: "https://support.mozilla.org/kb/tb-oauth")!
 
-    /// The `code` query item from an OAuth2 sign-in callback URL.
+    /// The `code` query item from an OAuth2 sign-in callback URL, after checking the callback echoed `state`.
     ///
-    /// - Throws: `URLError(.badServerResponse)` if the URL has no `code` query item.
-    var code: String {
-        get throws {
-            guard let queryItems: [URLQueryItem] = URLComponents(string: absoluteString)?.queryItems,
-                let code: String = queryItems.filter({ $0.name == "code" }).first?.value
-            else {
-                throw URLError(.badServerResponse)
-            }
-            return code
+    /// - Throws: `URLError(.badServerResponse)` if the URL has no `code` query item, or if its `state` doesn't match.
+    func code(matching state: String) throws -> String {
+        guard let queryItems: [URLQueryItem] = URLComponents(string: absoluteString)?.queryItems,
+            queryItems.first(where: { $0.name == "state" })?.value == state,
+            let code: String = queryItems.first(where: { $0.name == "code" })?.value
+        else {
+            throw URLError(.badServerResponse)
         }
+        return code
     }
 }

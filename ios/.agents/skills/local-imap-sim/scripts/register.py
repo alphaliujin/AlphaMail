@@ -98,6 +98,15 @@ field("imap.example.com", "localhost")
 field("993", "3143", clear=True)
 field("smtp.example.com", "localhost")
 field("587", "3025", clear=True)
+# New accounts default to TLS; GreenMail's local ports are plaintext, so both popups must be set to None.
+for _ in range(2):
+    popup = find(lambda e: e.get("role") == "AXPopUpButton" and "SSL/TLS" in (e.get("AXLabel") or ""))
+    if not popup:
+        break
+    idb("tap", *center(popup))
+    time.sleep(0.6)
+    tap("None")
+    time.sleep(0.4)
 tap("Authentication Type,", prefix=True, scroll=True)
 tap("Password", scroll=True)
 field("Password", PASSWORD, clear=True, scroll=True)

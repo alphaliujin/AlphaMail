@@ -210,7 +210,13 @@ private extension NIOClientTCPBootstrap {
 }
 
 /// Extends `NIOSSLContext` with the client context used for STARTTLS.
-private extension NIOSSLContext {
-    /// A client TLS context with the default configuration, which verifies the server's certificate.
-    static var ssl: Self { try! Self(configuration: .makeClientConfiguration()) }
+extension NIOSSLContext {
+    /// The client TLS configuration, which requires TLS 1.2 or newer and verifies the server's certificate.
+    static var tlsConfiguration: TLSConfiguration {
+        var configuration: TLSConfiguration = .makeClientConfiguration()
+        configuration.minimumTLSVersion = .tlsv12
+        return configuration
+    }
+
+    static var ssl: Self { try! Self(configuration: tlsConfiguration) }
 }

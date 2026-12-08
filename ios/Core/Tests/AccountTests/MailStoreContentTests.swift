@@ -387,6 +387,25 @@ struct MailStoreContentTests {
         #expect(messages.first?.subject == "您有一条新流程收文:销售项目测试申请 - 439822")
     }
 
+    @Test func content_defaultLimitIsTwoGiB() {
+        #expect(MailStore.defaultContentLimit == 2 * 1024 * 1024 * 1024)
+    }
+
+    @Test func content_enforceContentLimit_evictsOverLimit() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let email: Email = Email(messageID: ["<limited@example.com>"], uid: UID(1), mailboxName: "INBOX")
+        try await store.insert([email], in: Mailbox("INBOX", role: .inbox))
+        try await store.saveRawMessage(Data("Subject: Limited\r\n\r\nbody".utf8), for: email)
+        #expect(try await store.contentState(for: email) == .complete)
+
+        try await store.enforceContentLimit(exceeding: 0)
+
+        #expect(try await store.contentState(for: email) == .metadata)
+        #expect(try await store.storageUsage() == 0)
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }

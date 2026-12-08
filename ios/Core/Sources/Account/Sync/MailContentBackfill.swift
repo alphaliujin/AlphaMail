@@ -67,6 +67,7 @@ extension MailSync {
                 // A failing message must not abort the pass.
             }
         }
+        try await store.enforceContentLimit()
     }
 
     /// The `SectionSpecifier` for every `text/plain` and `text/html` leaf of a body structure.

@@ -30,9 +30,9 @@ struct AccountEditView: View {
     @Binding private var account: Account
     @Binding private var path: NavigationPath
     @State private var jmapServer: Server = Server(.jmap)
-    @State private var imapServer: Server = Server(.imap)
-    @State private var pop3Server: Server = Server(.pop3)
-    @State private var smtpServer: Server = Server(.smtp)
+    @State private var imapServer: Server = Server(.imap, connectionSecurity: .tls)
+    @State private var pop3Server: Server = Server(.pop3, connectionSecurity: .tls)
+    @State private var smtpServer: Server = Server(.smtp, connectionSecurity: .tls)
     @State private var emailProtocol: Account.EmailProtocol = .imap
     @State private var emailAddressLabel: String = ""
     @State private var emailAddressValue: String = ""
@@ -117,9 +117,9 @@ struct AccountEditView: View {
         // TODO: Verify on a device: each assignment below creates a new `Server` with a new `id`, so all three `onChange` handlers fire and the last one to run can replace the account's servers with blank ones.
         .onAppear {
             jmapServer = account.server(.jmap) ?? Server(.jmap)
-            imapServer = account.server(.imap) ?? Server(.imap)
-            pop3Server = account.server(.pop3) ?? Server(.pop3)
-            smtpServer = account.server(.smtp) ?? Server(.smtp)
+            imapServer = account.server(.imap) ?? Server(.imap, connectionSecurity: .tls)
+            pop3Server = account.server(.pop3) ?? Server(.pop3, connectionSecurity: .tls)
+            smtpServer = account.server(.smtp) ?? Server(.smtp, connectionSecurity: .tls)
             emailProtocol = account.emailProtocol
             emailAddressLabel = account.emailAddress?.label ?? ""
             emailAddressValue = account.emailAddress?.value ?? ""

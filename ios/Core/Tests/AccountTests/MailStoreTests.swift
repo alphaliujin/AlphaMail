@@ -176,6 +176,68 @@ struct MailStoreTests {
         #expect(ContentKey.forEmail(Email()) == ":0")
     }
 
+    @Test func store_createsContentKeyIndex() throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try MailStore(accountID: UUID(), directory: directory)
+
+        let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "AlphaMail.sqlite"))
+        let indexes: [[SQLiteValue]] = try database.query("PRAGMA index_list(messages)")
+        #expect(indexes.contains { $0[1].text == "messages_content_key" })
+    }
+
+    @Test func database_usesWriteAheadLog() throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database: SQLiteDatabase = try SQLiteDatabase(path: directory.appending(path: "test.sqlite"))
+
+        #expect(try database.query("PRAGMA journal_mode").first?.first?.text == "wal")
+        #expect(try database.query("PRAGMA synchronous").first?.first?.integer == 1)
+    }
+
+    @Test func store_pagesMessagesNewestFirst() async throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store: MailStore = try MailStore(accountID: UUID(), directory: directory)
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+        try await store.insert(
+            [
+                Email(subject: "A", uid: UID(1), mailboxName: "INBOX"),
+                Email(subject: "B", uid: UID(2), mailboxName: "INBOX"),
+                Email(subject: "C", uid: UID(3), mailboxName: "INBOX"),
+                Email(subject: "D", uid: UID(4), mailboxName: "INBOX"),
+                Email(subject: "E", uid: UID(5), mailboxName: "INBOX")
+            ],
+            in: inbox
+        )
+
+        let page: [Email] = try await store.messages(in: inbox, limit: 2, offset: 2)
+        #expect(page.map(\.subject) == ["C", "B"])
+    }
+
+    @Test func store_excludesAccountDirectoryFromBackup() throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try MailStore(accountID: UUID(), directory: directory)
+
+        let values: URLResourceValues = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+    }
+
+    @Test func store_protectsDatabaseFile() throws {
+        let directory: URL = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try MailStore(accountID: UUID(), directory: directory)
+
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any] = try FileManager.default.attributesOfItem(
+            atPath: directory.appending(path: "AlphaMail.sqlite").path(percentEncoded: false)
+        )
+        #expect(attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication)
+        #endif
+    }
+
     private static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     }

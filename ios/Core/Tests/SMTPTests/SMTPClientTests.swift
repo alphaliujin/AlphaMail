@@ -7,6 +7,7 @@ import Foundation
 import MIME
 import NIOCore
 import NIOPosix
+import NIOSSL
 @testable import SMTP
 import Testing
 
@@ -62,6 +63,12 @@ private extension Email {
             ),
             id: UUID(uuidString: "A51D5B17-CA61-4FF1-A4A8-C717289B8F9E")!
         )
+    }
+}
+
+extension SMTPClientTests {
+    @Test func tlsConfiguration_requiresTLS12() {
+        #expect(NIOSSLContext.tlsConfiguration.minimumTLSVersion == .tlsv12)
     }
 }
 
