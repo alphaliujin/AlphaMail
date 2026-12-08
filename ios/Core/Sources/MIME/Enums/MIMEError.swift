@@ -35,6 +35,10 @@ public enum MIMEError: Error, CustomStringConvertible, Equatable {
     case headerNotDecoded(String)
     /// A header value or a URI built from an ID isn't ASCII, or isn't a valid URL.
     case headerValueNotASCII
+    /// Multipart parts nest deeper than ``Part/maximumDepth``.
+    case maximumDepthExceeded
+    /// One multipart part has more subparts than ``Part/maximumParts``.
+    case tooManyParts
 
     // MARK: CustomStringConvertible
     public var description: String {
@@ -53,6 +57,8 @@ public enum MIMEError: Error, CustomStringConvertible, Equatable {
         case .headerNameNotFound: "Header name not found"
         case .headerNotDecoded(let string): "Header not decoded: \(string)"
         case .headerValueNotASCII: "Header value not ASCII"
+        case .maximumDepthExceeded: "Multipart nesting too deep"
+        case .tooManyParts: "Multipart has too many parts"
         }
     }
 }

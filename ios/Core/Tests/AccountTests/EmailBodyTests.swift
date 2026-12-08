@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 @testable import Account
+import MIME
 import Testing
 import Foundation
 
@@ -73,6 +74,19 @@ extension EmailBodyTests {
 extension Data {
     static func mock(_ uuid: String) throws -> Self {
         try Bundle.module.data(forResource: "mime-body-\(uuid).eml")
+    }
+}
+
+extension EmailBodyTests {
+    @Test func componentsErrorsWhenNestingIsTooDeep() throws {
+        var part: Part = try Part(data: Data("leaf".utf8), contentType: .text(.plain, .utf8))
+        for _ in 0..<40 {
+            let boundary: Boundary = try Boundary(UUID().uuidString)
+            part = try Part(parts: [part], contentType: .multipart(.mixed, boundary))
+        }
+        #expect(throws: MIMEError.maximumDepthExceeded) {
+            _ = try part.components()
+        }
     }
 }
 

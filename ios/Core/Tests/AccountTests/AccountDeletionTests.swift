@@ -9,6 +9,7 @@ import Testing
 @MainActor
 struct AccountDeletionTests {
     @Test func deleteAccount_removesAccountDirectory() async throws {
+        try await withAccountManagerTestGate {
         let manager: AccountManager = AccountManager()
         let account: Account = Account(name: "Deletion \(UUID().uuidString)")
         let directory: URL =
@@ -29,5 +30,36 @@ struct AccountDeletionTests {
 
         #expect(!FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)))
         #expect(try account.mailStore !== store)
+        }
+    }
+
+    @Test func deleteAccounts_removesEveryAccountDirectory() async throws {
+        try await withAccountManagerTestGate {
+        let manager: AccountManager = AccountManager()
+        let accounts: [Account] = [
+            Account(name: "All \(UUID().uuidString)"),
+            Account(name: "All \(UUID().uuidString)")
+        ]
+        defer {
+            for account in accounts {
+                try? FileManager.default.removeItem(at: account.localDataDirectory)
+            }
+        }
+        for account in accounts {
+            manager.set(account)
+            let store: MailStore = try account.mailStore
+            let email: Email = Email(messageID: ["<all@example.com>"], subject: "Stored", uid: UID(1), mailboxName: "INBOX")
+            try await store.insert([email], in: Mailbox("INBOX", role: .inbox))
+            try await store.saveRawMessage(Data("Subject: Stored\r\n\r\nbody".utf8), for: email)
+            #expect(FileManager.default.fileExists(atPath: account.localDataDirectory.path(percentEncoded: false)))
+        }
+
+        manager.deleteAccounts()
+
+        for account in accounts {
+            #expect(!FileManager.default.fileExists(atPath: account.localDataDirectory.path(percentEncoded: false)))
+        }
+        #expect(manager.allAccounts.isEmpty)
+        }
     }
 }

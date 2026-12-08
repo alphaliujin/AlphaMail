@@ -10,8 +10,8 @@ import SwiftUI
 /// Reached from the drawer's Settings link (`DrawerView`). It lists every account in `AccountManager.allAccounts`, each
 /// with a menu to sign it out, and links to ``ManualAccount`` to add another and to ``FeatureFlagDebugView``.
 ///
-/// - Important: The "Sign out" menu item calls `AccountManager.delete(_:)`, which removes the account and its stored
-///   authorization from the device. Nothing asks for confirmation first.
+/// - Important: The "Sign out" menu item asks for confirmation, then calls `AccountManager.delete(_:)`, which removes
+///   the account, its stored authorization and its local mail from the device.
 /// - Important: "Add Account" opens the manual setup form, not the autoconfiguration sign-in flow.
 /// - Note: "New Mail Notifications" requests notification permission when turned on; if permission is refused, the
 ///   switch turns itself back off and an alert explains how to allow notifications in Settings.
@@ -23,6 +23,7 @@ struct GeneralSettingsView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @AppStorage(NewMailNotifier.enabledKey) private var newMailNotificationsEnabled: Bool = false
     @State private var showNotificationDeniedAlert: Bool = false
+    @State private var pendingSignOut: Account?
 
     var body: some View {
         NavigationStack {
@@ -50,7 +51,7 @@ struct GeneralSettingsView: View {
                             Spacer()
                             Menu {
                                 Button(action: {
-                                    accountManager.delete(account)
+                                    pendingSignOut = account
                                 }) {
                                     Text("account_sign_out_button")
                                 }
@@ -76,6 +77,27 @@ struct GeneralSettingsView: View {
             .alert("notification_permission_denied_title", isPresented: $showNotificationDeniedAlert) {
             } message: {
                 Text("notification_permission_denied_message")
+            }
+            .confirmationDialog(
+                Text("sign_out_title"),
+                isPresented: Binding(
+                    get: { pendingSignOut != nil },
+                    set: { if !$0 { pendingSignOut = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingSignOut
+            ) { account in
+                Button(role: .destructive) {
+                    pendingSignOut = nil
+                    accountManager.delete(account)
+                } label: {
+                    Text("account_sign_out_button")
+                }
+                Button(role: .cancel) {} label: {
+                    Text("cancel_button")
+                }
+            } message: { _ in
+                Text("sign_out_message")
             }
     }
 }

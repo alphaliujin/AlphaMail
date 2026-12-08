@@ -9,6 +9,7 @@ import NIOExtras
 import NIOSSL
 import NIOTransportServices
 import OSLog
+import Synchronization
 
 /// Configure `SMTPClient` with a single ``Server`` and send ``Email``.
 ///
@@ -48,11 +49,12 @@ public struct SMTPClient {
     ///     `SMTP` category; `nil` turns logging off.
     public init(
         _ server: Server,
-        logger: Logger? = Logger(subsystem: "org.alphamail", category: "SMTP")
+        logger: Logger? = Logger(subsystem: "org.alphamail", category: "SMTP"),
+        timeout: TimeAmount = .seconds(60)
     ) {
-        group = NIOTSEventLoopGroup(loopCount: 1, defaultQoS: .utility)
         self.server = server
         self.logger = logger
+        self.timeout = timeout
     }
 
     /// Send several emails, one after another.
@@ -94,13 +96,29 @@ public struct SMTPClient {
     ///   - email: The email to send.
     ///   - recipient: The address used in `RCPT TO`.
     /// - Throws: An ``SMTPError``. Errors that aren't SMTP errors, such as connection failures, become
-    ///   ``SMTPError/response(_:)`` with their description.
-    /// - Important: There's no timeout for the server's replies, so a server that stops responding leaves this
-    ///   waiting forever.
-    // TODO: Add a timeout for the whole session, and close the connection when it expires (#646).
+    ///   ``SMTPError/response(_:)`` with their description. A session that gets no reply within the client's timeout
+    ///   fails with ``SMTPError/timedOut`` and closes its connection.
     func send(_ email: Email, to recipient: EmailAddress) async throws {
+        let group: NIOTSEventLoopGroup = NIOTSEventLoopGroup(loopCount: 1, defaultQoS: .utility)
+        defer { group.shutdownGracefully { _ in } }
         do {
             let done: EventLoopPromise<Void> = group.next().makePromise()
+            let result: EventLoopPromise<Void> = group.next().makePromise()
+            let settled: Mutex<Bool> = Mutex(false)
+            let finish: @Sendable (Result<Void, any Error>) -> Void = { outcome in
+                let isFirst: Bool = settled.withLock { settled in
+                    guard !settled else { return false }
+                    settled = true
+                    return true
+                }
+                guard isFirst else { return }
+                result.completeWith(outcome)
+            }
+            let timeoutTask: Scheduled<Void> = group.next().scheduleTask(in: timeout) {
+                finish(.failure(SMTPError.timedOut))
+            }
+            defer { timeoutTask.cancel() }
+            done.futureResult.whenComplete { finish($0) }
             let bootstrap: NIOClientTCPBootstrap = try .bootstrap(
                 email: email,
                 recipient: recipient,
@@ -114,7 +132,7 @@ public struct SMTPClient {
             connection.cascadeFailure(to: done)
             logger?.info("Sending…")
             try await withCheckedThrowingContinuation { continuation in
-                done.futureResult.map {
+                result.futureResult.map {
                     logger?.info("Sent")
                     connection.whenSuccess { $0.close(promise: nil) }
                     continuation.resume()
@@ -129,8 +147,8 @@ public struct SMTPClient {
         }
     }
 
-    private let group: EventLoopGroup
     private let logger: Logger?
+    private let timeout: TimeAmount
 }
 
 /// Extends `NIOClientTCPBootstrap` with the connection set-up for one SMTP send.

@@ -112,6 +112,15 @@ public final class AccountManager {
     public func deleteAccounts() {
         error = nil
         do {
+            for account in allAccounts {
+                account.deleteAuthorization()
+                Account.closePooledClient(for: account.id)
+                Account.evictCachedStores(for: account.id)
+                let directory: URL = account.localDataDirectory
+                if FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) {
+                    try FileManager.default.removeItem(at: directory)
+                }
+            }
             URLCredentialStorage.shared.deleteAuthorizations()
             try FileManager.default.write([], to: .accounts)
             allAccounts = []

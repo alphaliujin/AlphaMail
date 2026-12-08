@@ -223,3 +223,7 @@
 "notification_permission_denied_message" = "Allow notifications for AlphaMail in Settings to get new mail alerts.";
 "notification_new_mail_title" = "New Mail";
 "notification_new_mail_body" = "You have new messages.";
+"delete_permanent_title" = "Delete permanently?";
+"delete_permanent_message" = "This message can't be recovered after it is deleted.";
+"sign_out_title" = "Sign out of this account?";
+"sign_out_message" = "The account's local mail and saved passwords will be removed.";

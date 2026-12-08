@@ -5,12 +5,34 @@
 import EmailAddress
 import Foundation
 import MIME
+import NIOCore
+import NIOPosix
 @testable import SMTP
 import Testing
 
 struct SMTPClientTests {
     @Test(arguments: Server.allCases(disabled: false)) func send(server: Server) async throws {
         try await SMTPClient(server).send(.email(EmailAddress(server.username)))
+    }
+
+    // A server that accepts the connection and then says nothing used to leave the send waiting forever.
+    @Test(.timeLimit(.minutes(1))) func send_throwsTimedOut_whenServerNeverReplies() async throws {
+        let group: MultiThreadedEventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        let listener: Channel = try await SilentSMTPServer.listen(on: group)
+        let server: Server = Server(
+            .none,
+            hostname: "127.0.0.1",
+            username: "user",
+            password: "pass",
+            port: listener.localAddress?.port ?? 0
+        )
+        let client: SMTPClient = SMTPClient(server, logger: nil, timeout: .milliseconds(200))
+        let email: Email = .email(EmailAddress("recipient@example.com"))
+        await #expect(throws: SMTPError.timedOut) {
+            try await client.send(email, to: EmailAddress("recipient@example.com"))
+        }
+        try await listener.close()
+        try await group.shutdownGracefully()
     }
 
     // An email with no To, Cc or Bcc recipients used to return as if it had been sent (#640). The server host doesn't
@@ -40,5 +62,18 @@ private extension Email {
             ),
             id: UUID(uuidString: "A51D5B17-CA61-4FF1-A4A8-C717289B8F9E")!
         )
+    }
+}
+
+/// Accepts a connection and never replies, so the client has to time out.
+private enum SilentSMTPServer {
+    static func listen(on group: EventLoopGroup) async throws -> Channel {
+        try await ServerBootstrap(group: group)
+            .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeSucceededVoidFuture()
+            }
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
     }
 }

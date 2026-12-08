@@ -22,6 +22,14 @@ struct StoreCopyMoveCommandTests {
         #expect(try exchange.sent() == "A04 UID STORE 7 -FLAGS (\\Flagged)\r\n")
     }
 
+    @Test func uidStore_succeedsWhenServerReportsUntaggedFetch() throws {
+        let command = UIDStoreCommand(UIDSet(7), data: .flags(.add(silent: false, list: [.deleted])))
+        let exchange = try CommandExchange(command, tag: "A06")
+        try exchange.receive("* 7 FETCH (FLAGS (\\Deleted) UID 7)")
+        try exchange.receive("A06 OK STORE completed")
+        #expect(exchange.error == nil)
+    }
+
     @Test func uidCopy_sendsCopyToMailbox() throws {
         let command = UIDCopyCommand(UIDSet(7), to: "Archive")
         #expect(try CommandExchange(command, tag: "A03").sent() == "A03 UID COPY 7 \"Archive\"\r\n")

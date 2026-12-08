@@ -275,6 +275,25 @@ extension PartTests {
         }
     }
 
+    @Test func partsErrorsWhenBoundaryFanOutIsTooLarge() throws {
+        let boundary: Boundary = try Boundary("a")
+        var data: Data = Data()
+        for _ in 0..<1001 {
+            data.append(Data("--a\r\nContent-Type: text/plain\r\n\r\nx\r\n".utf8))
+        }
+        data.append(Data("--a--\r\n".utf8))
+        let part: Part = Part(data: data, contentType: .multipart(.mixed, boundary))
+        #expect(throws: MIMEError.tooManyParts) {
+            _ = try part.parts
+        }
+    }
+
+    // A sender can name any type, including non-ASCII bytes that used to trap when the part was written back out.
+    @Test func headersFallBackWhenContentTypeIsNotASCII() throws {
+        let part: Part = Part(data: Data(), contentType: try ContentType("application/x-café"))
+        #expect(part.headers.contains(try Header(.contentType, "application/octet-stream")))
+    }
+
     // MARK: RawRepresentable
     @Test func rawValueInit() {
         #expect(Part(rawValue: Part.text.rawValue)?.contentType == .text("plain", .ascii))

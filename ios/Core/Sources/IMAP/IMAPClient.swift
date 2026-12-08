@@ -168,6 +168,38 @@ public class IMAPClient {
         return try await execute(command: ExamineCommand(name))
     }
 
+    /// Select or examine a mailbox and run `body` while no other command changes the selected mailbox.
+    ///
+    /// A `SELECT` only sets the connection's working mailbox; the commands that follow depend on it. Serializing single
+    /// commands is not enough, so callers that select a mailbox and then act use this to hold the connection for the
+    /// whole sequence.
+    ///
+    /// - Parameters:
+    ///   - name: The mailbox to select.
+    ///   - examine: Whether to open the mailbox read-only.
+    ///   - body: The commands to run while the mailbox stays selected.
+    /// - Returns: Whatever `body` returns.
+    @discardableResult
+    public func withSelectedMailbox<T>(
+        _ name: Mailbox.Name,
+        examine: Bool = false,
+        _ body: (Mailbox.Status) async throws -> T
+    ) async throws -> T {
+        await mailboxSequence.acquire()
+        do {
+            let status: Mailbox.Status =
+                examine
+                ? try await self.examine(mailbox: name)
+                : try await select(mailbox: name)
+            let result: T = try await body(status)
+            await mailboxSequence.release()
+            return result
+        } catch {
+            await mailboxSequence.release()
+            throw error
+        }
+    }
+
     /// Fetch the current status for a mailbox.
     public func status(mailbox name: MailboxName) async throws -> Mailbox.Status {
         logger?.info("Refreshing mailbox \(name) status…")
@@ -505,6 +537,8 @@ public class IMAPClient {
     // Completes when the most recently queued command finishes; see `execute(command:)`. A lock, not actor isolation,
     // because `Account` shares one client per account with callers on any thread.
     private let previousCommand: Mutex<EventLoopFuture<Void>?> = Mutex(nil)
+    // Held across a mailbox selection and the commands that depend on it.
+    private let mailboxSequence: MailboxSequenceLock = MailboxSequenceLock()
     private var idleHandler: IdleHandler?
     private var channel: Channel?
     private var count: Int = 0
@@ -598,4 +632,28 @@ extension ResponseParser.Options {
             literalSizeLimit: IMAPDefaults.literalSizeLimit
         )
     }
+}
+
+/// Serializes mailbox-scoped command sequences on one connection.
+private actor MailboxSequenceLock {
+    func acquire() async {
+        if !isHeld {
+            isHeld = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            isHeld = false
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+
+    private var isHeld: Bool = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
 }

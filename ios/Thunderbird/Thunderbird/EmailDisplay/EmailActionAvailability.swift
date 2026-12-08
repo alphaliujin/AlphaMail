@@ -11,8 +11,14 @@ struct EmailActionAvailability {
     let canMove: Bool
     let canFlag: Bool
     let canMarkRead: Bool
+    /// Whether deleting a message here can't be undone: POP3 has no trash mailbox, and an IMAP account without one
+    /// expunges in place. Deleting a message already in the trash mailbox also expunges it.
+    let isDeletePermanent: Bool
 
-    init(`protocol`: Account.EmailProtocol, roles: Set<Mailbox.Role>) {
+    private let trashMailboxName: String?
+
+    init(`protocol`: Account.EmailProtocol, roles: Set<Mailbox.Role>, trashMailboxName: String? = nil) {
+        self.trashMailboxName = trashMailboxName
         switch `protocol` {
         case .imap:
             canArchive = roles.contains(.archive)
@@ -20,18 +26,28 @@ struct EmailActionAvailability {
             canMove = true
             canFlag = true
             canMarkRead = true
+            isDeletePermanent = !roles.contains(.trash)
         case .pop3:
             canArchive = false
             canDelete = true
             canMove = false
             canFlag = true
             canMarkRead = true
+            isDeletePermanent = true
         case .jmap:
             canArchive = false
             canDelete = false
             canMove = false
             canFlag = false
             canMarkRead = false
+            isDeletePermanent = false
         }
+    }
+
+    /// Whether deleting the message in `mailboxName` can't be undone.
+    func isPermanentDelete(of mailboxName: String?) -> Bool {
+        guard !isDeletePermanent else { return true }
+        guard let trashMailboxName, let mailboxName else { return false }
+        return mailboxName == trashMailboxName
     }
 }

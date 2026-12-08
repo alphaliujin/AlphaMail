@@ -64,22 +64,22 @@ extension IMAPCommandHandler where InboundIn == Response, Result == Void {
             case .ok:
                 promise.succeed(())
             }
+            context.pipeline.removeHandler(self, promise: nil)
         case .untagged(let payload):
-            switch payload {
-            case .conditionalState(let status):
+            // A tagged reply ends every command. Untagged replies, such as the FETCH a non-silent STORE returns or
+            // the EXPUNGE entries EXPUNGE returns, are part of it; only an untagged NO/BAD ends it early.
+            if case .conditionalState(let status) = payload {
                 switch status {
                 case .bad(let text), .no(let text):
                     promise.fail(IMAPError.unexpectedResponse(text))
+                    context.pipeline.removeHandler(self, promise: nil)
                 default:
-                    promise.succeed()
+                    break
                 }
-            default:
-                promise.fail(IMAPError.unexpectedResponse(response.debugDescription))
             }
         default:
-            promise.fail(IMAPError.unexpectedResponse(response.debugDescription))
+            break
         }
-        context.pipeline.removeHandler(self, promise: nil)
         context.fireChannelRead(data)
     }
 }

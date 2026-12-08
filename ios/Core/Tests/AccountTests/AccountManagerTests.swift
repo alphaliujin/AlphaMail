@@ -7,9 +7,8 @@ import Testing
 import Foundation
 @MainActor
 struct AccountManagerTests {
-    @Test func set() {
-        lock.lock()
-        defer { lock.unlock() }
+    @Test func set() async throws {
+        try await withAccountManagerTestGate {
         let accounts: AccountManager = AccountManager()
         accounts.deleteAccounts()
         #expect(accounts.error == nil)
@@ -38,11 +37,11 @@ struct AccountManagerTests {
         #expect(accounts.allAccounts.last?.name == "Example 4")
         #expect(accounts.error == nil)
         accounts.deleteAccounts()
+        }
     }
 
-    @Test func delete() {
-        lock.lock()
-        defer { lock.unlock() }
+    @Test func delete() async throws {
+        try await withAccountManagerTestGate {
         let accounts: AccountManager = AccountManager()
         accounts.deleteAccounts()
         #expect(accounts.error == nil)
@@ -59,7 +58,6 @@ struct AccountManagerTests {
         accounts.delete(accounts.allAccounts[1])
         #expect(accounts.allAccounts == [allAccounts[0], allAccounts[2]])
         accounts.deleteAccounts()
+        }
     }
 }
-
-private let lock: NSLock = NSLock()

@@ -13,4 +13,12 @@ struct VoidCommandTests {
         #expect(VoidCommand(.logout).name == "logout")
         #expect(VoidCommand(.unselect).name == "unselect")
     }
+
+    @Test func expunge_waitsForTaggedReplyWhenServerSendsUntaggedExpunge() throws {
+        let exchange = try CommandExchange(VoidCommand(.expunge), tag: "A07")
+        try exchange.receive("* 7 EXPUNGE")
+        #expect(exchange.outcome == nil)
+        try exchange.receive("A07 OK EXPUNGE completed")
+        #expect(exchange.error == nil)
+    }
 }

@@ -24,6 +24,7 @@ struct EmailListView: View {
     @State private var searchText: String = ""
     @State private var searchResults: [Email]?
     @State private var error: Error?
+    @State private var pendingDelete: Email?
     @State private var path: NavigationPath = NavigationPath()
     @State private var selections: Set<UUID> = []
     @State private var showDrawer: Bool = false
@@ -50,7 +51,8 @@ struct EmailListView: View {
         let mailboxes: [Mailbox] = account.flatMap { unifiedMailboxManager.mailboxManager(for: $0) }?.mailboxes ?? []
         return EmailActionAvailability(
             protocol: account?.emailProtocol ?? .imap,
-            roles: Set(mailboxes.compactMap(\.role))
+            roles: Set(mailboxes.compactMap(\.role)),
+            trashMailboxName: mailboxes.first { $0.role == .trash }?.name
         )
     }
 
@@ -142,7 +144,11 @@ struct EmailListView: View {
                         if model.syncError == nil, !model.isShowingCachedMail {
                             if availability.canDelete {
                                 Button(role: .destructive) {
-                                    Task { await perform { try await $0.delete(email) } }
+                                    if availability.isPermanentDelete(of: email.mailboxName) {
+                                        pendingDelete = email
+                                    } else {
+                                        Task { await perform { try await $0.delete(email) } }
+                                    }
                                 } label: {
                                     Image(systemName: "trash")
                                 }
@@ -283,6 +289,27 @@ struct EmailListView: View {
         .environment(selection)
         .environment(model)
         .error($error)
+        .confirmationDialog(
+            Text("delete_permanent_title"),
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { email in
+            Button(role: .destructive) {
+                pendingDelete = nil
+                Task { await perform { try await $0.delete(email) } }
+            } label: {
+                Text("delete_button")
+            }
+            Button(role: .cancel) {} label: {
+                Text("cancel_button")
+            }
+        } message: { _ in
+            Text("delete_permanent_message")
+        }
         .alert(
             "incoming_password_prompt_title",
             isPresented: Binding(

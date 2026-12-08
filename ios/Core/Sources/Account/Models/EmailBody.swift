@@ -110,13 +110,16 @@ extension MIME.Part {
     /// - Parameter appendedTo: An optional array to append the components to.
     /// - Throws: An error if any part cannot be traversed.
     /// - Returns: An array of components representing the MIME part and its nested parts.
-    func components(appendedTo components: Components? = nil) throws -> Components {
+    func components(appendedTo components: Components? = nil, depth: Int = 0) throws -> Components {
+        guard depth < Part.maximumDepth else {
+            throw MIMEError.maximumDepthExceeded
+        }
         var components: Components = components ?? ([], [], [])
         do {
             switch contentType {
             case .multipart:
                 for part in try parts {
-                    components = try part.components(appendedTo: components)
+                    components = try part.components(appendedTo: components, depth: depth + 1)
                 }
             case .text(let subtype, let characterSet):
                 let string: String = try String(

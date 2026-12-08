@@ -37,7 +37,10 @@ public final class POP3Client {
     /// send the greeting as soon as the handshake completes, and a handler added after `connect()` returns can miss it
     /// and sit out the response timeout.
     public func connect() async throws {
-        guard channel == nil else { return }
+        if channel != nil {
+            guard !isConnected else { return }
+            disconnect()
+        }
         let greeting: EventLoopPromise<String> = group.next().makePromise(of: String.self)
         let bootstrap: NIOClientTCPBootstrap = NIOClientTCPBootstrap(
             NIOTSConnectionBootstrap(group: group).connectTimeout(connectTimeout),

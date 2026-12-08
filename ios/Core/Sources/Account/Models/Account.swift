@@ -419,13 +419,14 @@ extension Account {
         switch emailProtocol {
         case .imap:
             let client: IMAPClient = try await imapClient
-            let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
-            guard status.messageCount != 0 else {
-                return []  // Fetching `1:*` from an empty mailbox is an error on some servers
-            }
-            let messages: MessageSet = try await client.fetch()
-            return messages.keys.sorted().reversed().map {
-                Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+            return try await client.withSelectedMailbox(IMAP.Mailbox.Name(mailbox.name)) { status in
+                guard status.messageCount != 0 else {
+                    return []  // Fetching `1:*` from an empty mailbox is an error on some servers
+                }
+                let messages: MessageSet = try await client.fetch()
+                return messages.keys.sorted().reversed().map {
+                    Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+                }
             }
         case .jmap:
             throw AccountError.emailAddressNotSupported
@@ -516,12 +517,13 @@ extension Account {
         switch emailProtocol {
         case .imap:
             let client: IMAPClient = try await imapClient
-            let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
-            let uids: [UID] = try await client.search(text: trimmed)
-            guard let identifiers: IMAP.UIDSet = IMAP.UIDSet(uids) else { return [] }
-            let messages: MessageSet = try await client.fetch(uid: identifiers)
-            return messages.keys.sorted().reversed().map {
-                Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+            return try await client.withSelectedMailbox(IMAP.Mailbox.Name(mailbox.name)) { status in
+                let uids: [UID] = try await client.search(text: trimmed)
+                guard let identifiers: IMAP.UIDSet = IMAP.UIDSet(uids) else { return [] }
+                let messages: MessageSet = try await client.fetch(uid: identifiers)
+                return messages.keys.sorted().reversed().map {
+                    Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+                }
             }
         case .jmap:
             throw AccountError.emailAddressNotSupported
@@ -571,13 +573,17 @@ extension Account {
                 throw IMAPError.capabilityNotSupported("UID")
             }
             let client: IMAPClient = try await imapClient
+            let message: Message
             if let mailboxName: String = email.mailboxName {
-                let status: IMAP.Mailbox.Status = try await client.examine(mailbox: IMAP.Mailbox.Name(mailboxName))
-                if let expected: UIDValidity = email.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
-                    throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+                message = try await client.withSelectedMailbox(IMAP.Mailbox.Name(mailboxName), examine: true) { status in
+                    if let expected: UIDValidity = email.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
+                        throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+                    }
+                    return try await client.fetch(uid: uid)
                 }
+            } else {
+                message = try await client.fetch(uid: uid)
             }
-            let message: Message = try await client.fetch(uid: uid)
             let fetched: Email = Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
             await cache(message, for: fetched)
             return fetched
@@ -887,8 +893,9 @@ extension Account {
                 throw IMAPError.capabilityNotSupported("UID")
             }
             let client: IMAPClient = try await imapClient
-            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
-            try await client.move(uid: uid, to: IMAP.Mailbox.Name(mailbox.name))
+            try await client.withSelectedMailbox(IMAP.Mailbox.Name(email.mailboxName ?? "INBOX")) { _ in
+                try await client.move(uid: uid, to: IMAP.Mailbox.Name(mailbox.name))
+            }
         case .jmap:
             throw AccountError.emailAddressNotSupported
         case .pop3:
@@ -907,9 +914,10 @@ extension Account {
                     throw IMAPError.capabilityNotSupported("UID")
                 }
                 let client: IMAPClient = try await imapClient
-                try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
-                try await client.store([.deleted], add: true, uid: uid)
-                try await client.expunge()
+                try await client.withSelectedMailbox(IMAP.Mailbox.Name(email.mailboxName ?? "INBOX")) { _ in
+                    try await client.store([.deleted], add: true, uid: uid)
+                    try await client.expunge()
+                }
             }
         case .jmap:
             throw AccountError.emailAddressNotSupported
@@ -980,12 +988,13 @@ extension Account {
         {
             do {
                 let client: IMAPClient = try await imapClient
-                try await client.select(mailbox: IMAP.Mailbox.Name(drafts.name))
-                if let replacing {
-                    try await client.store([.deleted], add: true, uid: replacing)
-                    try await client.expunge()
+                try await client.withSelectedMailbox(IMAP.Mailbox.Name(drafts.name)) { _ in
+                    if let replacing {
+                        try await client.store([.deleted], add: true, uid: replacing)
+                        try await client.expunge()
+                    }
+                    try await client.append(rawMessage, to: IMAP.Mailbox.Name(drafts.name), flags: [.draft])
                 }
-                try await client.append(rawMessage, to: IMAP.Mailbox.Name(drafts.name), flags: [.draft])
                 return nil  // APPEND doesn't report the new UID here
             } catch {
                 // Keep the draft locally rather than lose it
@@ -1009,9 +1018,10 @@ extension Account {
                 throw IMAPError.capabilityNotSupported("UID")
             }
             let client: IMAPClient = try await imapClient
-            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "Drafts"))
-            try await client.store([.deleted], add: true, uid: uid)
-            try await client.expunge()
+            try await client.withSelectedMailbox(IMAP.Mailbox.Name(email.mailboxName ?? "Drafts")) { _ in
+                try await client.store([.deleted], add: true, uid: uid)
+                try await client.expunge()
+            }
         case .jmap:
             throw AccountError.emailAddressNotSupported
         case .pop3:
@@ -1040,8 +1050,9 @@ extension Account {
                 throw IMAPError.capabilityNotSupported("UID")
             }
             let client: IMAPClient = try await imapClient
-            try await client.select(mailbox: IMAP.Mailbox.Name(email.mailboxName ?? "INBOX"))
-            try await client.store(flags, add: add, uid: uid)
+            try await client.withSelectedMailbox(IMAP.Mailbox.Name(email.mailboxName ?? "INBOX")) { _ in
+                try await client.store(flags, add: add, uid: uid)
+            }
         case .jmap:
             throw AccountError.emailAddressNotSupported
         case .pop3:

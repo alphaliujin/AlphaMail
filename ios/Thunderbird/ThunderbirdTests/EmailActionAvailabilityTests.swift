@@ -34,4 +34,22 @@ struct EmailActionAvailabilityTests {
         #expect(availability.canArchive)
         #expect(availability.canMove)
     }
+
+    @Test func deleteInTrashMailbox_isPermanent_forIMAPWithTrash() {
+        let availability: EmailActionAvailability = EmailActionAvailability(
+            protocol: .imap,
+            roles: [.inbox, .trash],
+            trashMailboxName: "Trash"
+        )
+        #expect(!availability.isPermanentDelete(of: "INBOX"))
+        #expect(availability.isPermanentDelete(of: "Trash"))
+    }
+
+    @Test func deleteWithoutTrashMailbox_isPermanent_forIMAP() {
+        let availability: EmailActionAvailability = EmailActionAvailability(
+            protocol: .imap,
+            roles: [.inbox]
+        )
+        #expect(availability.isPermanentDelete(of: "INBOX"))
+    }
 }

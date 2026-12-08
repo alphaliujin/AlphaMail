@@ -50,6 +50,12 @@ import Foundation
 // TODO: Return an error instead of force unwrapping non-ASCII data in `description`.
 public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
 
+    /// The deepest multipart nesting that is decoded. Deeper messages are rejected as malformed instead of exhausting
+    /// the stack.
+    public static let maximumDepth: Int = 32
+    /// The most subparts one multipart part may contain.
+    public static let maximumParts: Int = 1000
+
     /// Instruct mail client to display decoded body part inline, in message, or link as an attachment. Optionally include file name and other metadata for source file.
     public let contentDisposition: ContentDisposition?
     /// How the part's data is encoded, or `nil` if the header is missing (meaning 7-bit ASCII).
@@ -72,13 +78,16 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     /// - Important: ``contentID`` is not included, so a part that is written out loses its Content-ID.
     public var headers: [Header] {
         var headers: [Header] = []
-        if let contentDisposition {
-            headers.append(try! Header(.contentDisposition, "\(contentDisposition)"))
+        if let contentDisposition, let header: Header = try? Header(.contentDisposition, "\(contentDisposition)") {
+            headers.append(header)
         }
-        if let contentTransferEncoding {
-            headers.append(try! Header(.contentTransferEncoding, "\(contentTransferEncoding)"))
+        if let contentTransferEncoding, let header: Header = try? Header(.contentTransferEncoding, "\(contentTransferEncoding)") {
+            headers.append(header)
         }
-        headers.append(try! Header(.contentType, "\(contentType)"))
+        let value: String = "\(contentType)"
+        if let header: Header = try? Header(.contentType, value.ascii == nil ? "application/octet-stream" : value) {
+            headers.append(header)
+        }
         return headers
     }
 
@@ -102,6 +111,9 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
                     !parts.isEmpty
                 else {
                     throw MIMEError.dataNotDecoded(data, encoding: .ascii)
+                }
+                guard parts.count <= Self.maximumParts else {
+                    throw MIMEError.tooManyParts
                 }
                 return try parts.map { try Self($0.trimmed(), encoding: .isoLatin1) }
             default:

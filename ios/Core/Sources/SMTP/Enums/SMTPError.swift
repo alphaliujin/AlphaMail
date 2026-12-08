@@ -16,6 +16,8 @@ public enum SMTPError: Error, CustomStringConvertible, Equatable {
     case requiredTLSNotConfigured
     /// A line from the server didn't start with a three-digit code followed by a space or hyphen.
     case responseNotDecoded
+    /// The server stopped responding, so the session was closed.
+    case timedOut
     /// The server replied with an error, or another kind of error happened. The text is the server's reply, or the
     /// other error's description.
     case response(String)
@@ -34,6 +36,7 @@ public enum SMTPError: Error, CustomStringConvertible, Equatable {
         case .remoteConnectionClosed: "Remote connection closed"
         case .requiredTLSNotConfigured: "Required TLS not configured"
         case .responseNotDecoded: "Response not decoded"
+        case .timedOut: "The server stopped responding"
         case .response(let string): "Response: \(string)"
         }
     }

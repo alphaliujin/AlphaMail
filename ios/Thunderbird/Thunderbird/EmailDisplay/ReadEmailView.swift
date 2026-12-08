@@ -40,6 +40,7 @@ struct ReadEmailView: View {
     @State private var isRefreshing: Bool = false
     @State private var email: Email?
     @State private var error: Error?
+    @State private var pendingDelete: Email?
     @State private var remoteContentMessageID: String?
     private let tempEmail: TempEmail?
 
@@ -91,6 +92,16 @@ struct ReadEmailView: View {
             try await account.delete(email)
         }
         dismiss()
+    }
+
+    private func isDeletePermanent(_ email: Email) -> Bool {
+        guard let account else { return false }
+        let mailboxes: [Mailbox] = unifiedMailboxManager.mailboxManager(for: account)?.mailboxes ?? []
+        return EmailActionAvailability(
+            protocol: account.emailProtocol,
+            roles: Set(mailboxes.compactMap(\.role)),
+            trashMailboxName: mailboxes.first { $0.role == .trash }?.name
+        ).isPermanentDelete(of: email.mailboxName)
     }
 
     private func attachments(of email: Email) -> [EmailAttachment] {
@@ -281,6 +292,27 @@ struct ReadEmailView: View {
             }
         }
         .error($error)
+        .confirmationDialog(
+            Text("delete_permanent_title"),
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { email in
+            Button(role: .destructive) {
+                pendingDelete = nil
+                Task { await delete(email) }
+            } label: {
+                Text("delete_button")
+            }
+            Button(role: .cancel) {} label: {
+                Text("cancel_button")
+            }
+        } message: { _ in
+            Text("delete_permanent_message")
+        }
     }
 
     @ToolbarContentBuilder private func realEmailToolbar(_ email: Email) -> some ToolbarContent {
@@ -300,7 +332,11 @@ struct ReadEmailView: View {
             .accessibilityLabel(Text("forward_button"))
 
             Button {
-                Task { await delete(email) }
+                if isDeletePermanent(email) {
+                    pendingDelete = email
+                } else {
+                    Task { await delete(email) }
+                }
             } label: {
                 Image(systemName: "trash")
             }
