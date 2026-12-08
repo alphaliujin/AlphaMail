@@ -227,3 +227,9 @@
 "delete_permanent_message" = "This message can't be recovered after it is deleted.";
 "sign_out_title" = "Sign out of this account?";
 "sign_out_message" = "The account's local mail and saved passwords will be removed.";
+
+"delete_account_button" = "Delete Account";
+"delete_account_title" = "Delete this account?";
+"delete_account_message" = "The account's local mail and saved passwords will be removed.";
+
+"edit_account_button" = "Edit Account";

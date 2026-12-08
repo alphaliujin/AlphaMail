@@ -210,3 +210,9 @@
 "delete_permanent_message" = "删除后将无法恢复这封邮件。";
 "sign_out_title" = "退出此账户？";
 "sign_out_message" = "本地邮件和保存的密码将被删除。";
+
+"delete_account_button" = "删除账号";
+"delete_account_title" = "删除此账号？";
+"delete_account_message" = "本地邮件和保存的密码将被删除。";
+
+"edit_account_button" = "编辑账号";
